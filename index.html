@@ -243,7 +243,7 @@ const SONGS=[
   {name:'Ascend',       style:'DJ 舞曲・中',file:'music/ascend.mp3',       bpm:130,vol:.33,key:0,minor:false,sid:9},
   {name:'Electro Swing',   style:'電子搖擺',file:'music/electro-swing.mp3',   bpm:140,vol:.531,key:2, minor:true, sid:11},
   {name:'Midnight Cruiser',style:'放克爵士',file:'music/midnight-cruiser.mp3',bpm:101,vol:.631,key:5, minor:true, sid:12},
-  {name:'Megasong',        style:'重搖滾',file:'music/megasong.mp3',          bpm:87.5,vol:0.419,key:7,minor:true,sid:15},
+  {name:'Megasong',        style:'重搖滾・超快',file:'music/megasong-175.mp3',bpm:175,vol:0.420,key:7,minor:true,sid:15},
   {name:'Bossa Nova',      style:'8-bit 巴薩諾瓦',file:'music/bossa-nova.mp3',bpm:129,vol:1.014,key:11,minor:true, sid:14}
 ];
 /* 選到才下載：下載解碼一次，之後從指定的時間點播放 */
@@ -753,7 +753,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!(G&&G.
 
 /* ---------- 雙人對戰（PeerJS 直接連線） ----------
    房主決定歌曲、速度、題庫和亂數種子；兩邊各自出題、播音樂、判定，只互傳分數。 */
-const VER=9, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const VER=10, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 let NET={};
 const num=(x,max=1e7)=>Number.isFinite(+x)?Math.max(0,Math.min(max,Math.round(+x))):0;
 const cleanName=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,8)||'對手';
