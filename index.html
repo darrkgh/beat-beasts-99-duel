@@ -43,7 +43,25 @@ p{line-height:1.6}
 .songs{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
 .song{padding:10px 8px;display:grid;gap:3px;text-align:center}
 .song small{font-size:12px;font-weight:400}
-#start{position:sticky;bottom:0;box-shadow:0 0 0 8px var(--cream)}
+#go{position:sticky;bottom:0;box-shadow:0 0 0 8px var(--cream);background:var(--cream);display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+#go .go{padding:14px 10px}
+.duelgo{background:var(--leaf)}.duelgo:hover{background:#24665a}
+.go:disabled{background:#8b8f9c;cursor:default}
+input[type=text],select{font:inherit;color:inherit;background:#fff;border:2px solid #d9cba2;border-radius:10px;padding:10px 12px;min-height:48px;min-width:0}
+input[type=text]:focus-visible,select:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+#code{width:9em;text-transform:uppercase;letter-spacing:.12em;font-weight:800}
+#bigcode{font-size:clamp(40px,9vw,60px);font-weight:800;letter-spacing:.14em;line-height:1.1}
+#wait{display:flex;flex-wrap:wrap;gap:20px;align-items:center}
+#qr svg{display:block;width:200px;height:200px;border-radius:10px}
+#wait>div:last-child{flex:1;min-width:200px}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.vs>div{background:#fff;border-radius:12px;padding:10px;text-align:center;font-weight:700;overflow-wrap:anywhere}
+.vs canvas{position:static;width:100%;height:96px;object-fit:contain}
+.vs small{display:block;font-weight:400;color:var(--mute)}
+.msg{font-weight:700}.msg.bad{color:#b3301f}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;text-align:center;border-bottom:1px solid #e5d8b3;overflow-wrap:anywhere}
+td:first-child,th:first-child{text-align:left}
 .band{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .mon{background:#fff;border:2px solid #d9cba2;border-radius:12px;padding:6px 2px 8px;font-size:14px;font-weight:700}
 .mon canvas{position:static;width:100%;height:76px}
@@ -74,19 +92,40 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
   <div><h3>速度</h3><div class="row" id="levels"></div></div>
   <div><h3>我的樂團（點選出場夥伴）</h3><div class="band" id="band"></div></div>
   <label>聲音和畫面對不上時調整：<input type="range" id="offset" min="-200" max="200" step="10"><span id="offv"></span></label>
-  <button class="go" id="start">開始演奏</button>
+  <div id="go"><button class="go" id="start">開始演奏</button><button class="go duelgo" id="duelbtn">雙人對戰</button></div>
 </div></div>
 
 <div class="screen" id="paused" hidden><div class="card" style="width:min(380px,100%)">
-  <h2>暫停中</h2><button class="go" id="resume">繼續</button><button class="plain" id="quit">回主畫面</button>
+  <h2 id="pt">暫停中</h2><button class="go" id="resume">繼續</button><button class="plain" id="quit">回主畫面</button>
 </div></div>
 
 <div class="screen" id="result" hidden><div class="card">
-  <h2 id="rt"></h2><div class="stats" id="rs"></div>
+  <h2 id="rt"></h2><div id="rduel"></div><div class="stats" id="rs"></div>
   <div id="rjoin"></div><div id="rfix"></div>
   <div class="row"><button class="go" id="again">再玩一次</button><button class="plain" id="home">回主畫面</button></div>
 </div></div>
 
+<div class="screen" id="duel" hidden><div class="card">
+  <h2>雙人對戰</h2>
+  <div id="dchoose" style="display:grid;gap:18px">
+    <p>兩支手機玩同一首歌、同樣的題目，分數高的人獲勝。</p>
+    <label>暱稱（請不要用真實姓名）<input type="text" id="nick" maxlength="8" autocomplete="off"></label>
+    <div class="row"><button class="go" id="host">開新房間</button></div>
+    <div><h3>或輸入對手的房號</h3><div class="row"><input type="text" id="code" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="房號"><button class="go duelgo" id="join">加入</button></div></div>
+  </div>
+  <div id="wait" hidden><div id="qr"></div><div><h3>房號</h3><div id="bigcode"></div><p id="waithint"></p></div></div>
+  <div id="lobby" hidden style="display:grid;gap:18px">
+    <div class="vs"><div><canvas id="c1" width="260" height="200"></canvas><span id="n1"></span><small id="s1"></small></div><div><canvas id="c2" width="260" height="200"></canvas><span id="n2"></span><small id="s2"></small></div></div>
+    <div class="row" id="hostset"><select id="dsong" aria-label="歌曲"></select><select id="dlevel" aria-label="速度"></select></div>
+    <p id="dinfo"></p>
+    <button class="go" id="ready"></button>
+  </div>
+  <p class="msg" id="dmsg" role="status"></p>
+  <button class="plain" id="dleave">回主畫面</button>
+</div></div>
+
+<script src="lib/peerjs.min.js"></script>
+<script src="lib/qrcode.js"></script>
 <script>
 const $=id=>document.getElementById(id), TAU=Math.PI*2;
 const KEYS=['S','D','F','J','K','L'];
@@ -211,7 +250,9 @@ function playDemo(){
   demo=d}
 
 /* ---------- 出題 ---------- */
-const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+let rnd=Math.random;                    // 對戰時改用同一顆種子，兩邊題目才會相同
+const seeded=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=rnd()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function makeSection(tables,count){
   const facts=shuffle(tables.flatMap(a=>[1,2,3,4,5,6,7,8,9].map(b=>[a,b])));
   const set=[]; for(const [a,b] of facts){if(!set.includes(a*b))set.push(a*b); if(set.length==6)break}
@@ -228,18 +269,22 @@ function makeSection(tables,count){
 /* ---------- 遊戲流程 ---------- */
 let G=null, timer, fx=[], flash=null;
 const songTime=()=>ac.currentTime-G.t0-(ac.outputLatency||ac.baseLatency||0)-save.offset/1000;
-function start(){
+function start(D){                      // D = 對戰設定，單人時沒有
   stopDemo(); initAudio(); ac.resume();
-  const song=SONGS[save.song], lv=LV(save.level,song), spb=60/lv.bpm, notes=[], boards=[];
+  const cfg=D||save, song=SONGS[cfg.song], lv=LV(cfg.level,song), spb=60/lv.bpm, notes=[], boards=[];
+  if(D)rnd=seeded(D.seed);
   for(let s=0;s<SECTIONS;s++){
-    const m=makeSection(save.tables,lv.beats.length); boards.push(m.answers);
+    const m=makeSection(cfg.tables,lv.beats.length); boards.push(m.answers);
     m.qs.forEach((q,i)=>notes.push({...q,sec:s,t:(LEAD+s*SEC_BEATS+lv.beats[i])*spb,state:0}));
   }
+  rnd=Math.random;
   const fresh=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)));
   const old=shuffle(MONS.map((_,i)=>i).filter(i=>save.band.includes(i)&&i!=save.partner));
   G={song,lv,spb,notes,boards,t0:ac.currentTime+.35,step:0,cur:0,sec:-1,score:0,combo:0,best:0,
      cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[...fresh,...old].slice(0,3),wi:0,harm:0,shown:0,joined:[],
-     gain:100/(notes.length/3*.85),hop:-9,sad:-9,arrive:0,paused:false};
+     gain:100/(notes.length/3*.85),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
+  if(D){G.wild=[D.mon];G.gain=0;G.t0=ac.currentTime+(D.at-performance.now())/1000}
+  $('pause').textContent=D?'離開':'暫停';$('duel').hidden=true;
   fx=[];flash=null;$('score').textContent=0;
   $('menu').hidden=$('result').hidden=$('paused').hidden=true;$('hud').hidden=$('pads').hidden=false;
   setBoard(0); resize();
@@ -247,7 +292,11 @@ function start(){
 }
 function tick(){
   if(!G||G.paused)return;
-  while(true){const t=G.t0+G.step*G.spb/4; if(t>ac.currentTime+.15)break; playStep(G.step++,Math.max(t,ac.currentTime),G)}
+  if(G.duel){                             // 對戰跟著共同時鐘走，切到背景再回來也會對回來
+    const off=(performance.now()-G.duel.at)/1000-(ac.currentTime-G.t0);
+    if(Math.abs(off)>.12)G.t0-=off;
+  }
+  while(true){const t=G.t0+G.step*G.spb/4; if(t>ac.currentTime+.15)break; if(t<ac.currentTime-.25){G.step++;continue} playStep(G.step++,Math.max(t,ac.currentTime),G)}
 }
 function setBoard(s){
   G.sec=s;[...$('pads').children].forEach((p,i)=>{p.firstChild.textContent=G.boards[s][i];p.className='pad'});
@@ -259,7 +308,7 @@ function fail(n,label){
   n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;G.sad=performance.now();
   G.wrong.set(n.a+'×'+n.b,n);say(label,'#c03a2b',`${n.a} × ${n.b} = ${n.ans}`);
   if(n.sec==G.sec)padFx(G.boards[n.sec].indexOf(n.ans),'tip');
-  advance();
+  advance();sendScore();
 }
 function press(i){
   if(!G||G.paused||G.over)return;
@@ -282,7 +331,7 @@ function press(i){
     G.banner={text:MONS[w].name+' 加入樂團！',at:performance.now()};
     [0,4,7,12].forEach((k,x)=>tone(72+k+G.lv.key,t+x*.08,.35,.2));
   }
-  advance();
+  advance();sendScore();
 }
 function finish(){
   G.over=true;clearInterval(timer);
@@ -292,11 +341,16 @@ function finish(){
     .map(([a,b])=>`<span>${a}<b>${b}</b></span>`).join('');
   $('rjoin').innerHTML=G.joined.length?`<h3>這次一起演奏的音獸</h3><p>${G.joined.map(i=>MONS[i].name).join('、')}</p>`:'<p>這次沒有音獸加入，多答對幾題牠們就會來。</p>';
   $('rfix').innerHTML=G.wrong.size?`<h3>這幾題再記一下</h3><div class="row">${[...G.wrong.values()].map(n=>`<span class="fix">${n.a} × ${n.b} = ${n.ans}</span>`).join('')}</div>`:'';
+  $('rjoin').hidden=!!G.duel;$('again').textContent=G.duel?'再戰一場':'再玩一次';$('paused').hidden=true;
+  if(G.duel){G.duel.done=true;sendScore();duelResult()}else{$('rduel').replaceChildren();$('rs').hidden=false}
   $('result').hidden=false;$('hud').hidden=$('pads').hidden=true;resize();$('again').focus();
 }
-function pause(){if(!G||G.over||G.paused)return;G.paused=true;ac.suspend();$('paused').hidden=false;$('resume').focus()}
-function resume(){if(!G||!G.paused)return;ac.resume().then(()=>{G.paused=false});$('paused').hidden=true}
-function toMenu(){clearInterval(timer);G=null;if(ac)ac.resume();$('menu').hidden=false;$('paused').hidden=$('result').hidden=$('hud').hidden=$('pads').hidden=true;drawMenu();resize()}
+function pause(){if(!G||G.over||G.paused)return;
+  $('pt').textContent=G.duel?'要離開對戰嗎？音樂還在繼續':'暫停中';
+  if(G.duel){$('paused').hidden=false;$('resume').focus();return}
+  G.paused=true;ac.suspend();$('paused').hidden=false;$('resume').focus()}
+function resume(){if(G&&G.duel){$('paused').hidden=true;return}if(!G||!G.paused)return;ac.resume().then(()=>{G.paused=false});$('paused').hidden=true}
+function toMenu(){netClose();$('duel').hidden=true;clearInterval(timer);G=null;if(ac)ac.resume();$('menu').hidden=false;$('paused').hidden=$('result').hidden=$('hud').hidden=$('pads').hidden=true;drawMenu();resize()}
 
 /* ---------- 音獸造型（原創） ---------- */
 function mon(c,id,x,y,s,o={}){
@@ -389,11 +443,14 @@ function frame(now){
   if(G){
     const w=G.wild[Math.min(G.wi,G.wild.length-1)],inn=Math.min(1,(now-G.arrive)/500);
     const wx=W-side+(1-inn)*W*.3;
-    mon(C,w,wx,my-(hop?Math.sin(hop*Math.PI)*12:0),ms,{b:pulse});
+    const D=G.duel,oh=D&&!calm?Math.max(0,1-(now-D.hop)/260):0;
+    if(D){const tot=G.score+D.opp.score;G.harm=tot?D.opp.score/tot*100:50}  // 紅條 = 對手佔的比例
+    mon(C,w,wx,my-(D?Math.sin(oh*Math.PI)*26:hop?Math.sin(hop*Math.PI)*12:0),ms,{b:pulse,sad:D&&now-D.sad<600});
     G.shown+=(Math.min(100,G.harm)-G.shown)*Math.min(1,dt*8);
     const bw=88*ms;rr(wx-bw/2,my+14,bw,12,6,'#fff',null);rr(wx-bw/2,my+14,Math.max(12,bw*G.shown/100),12,6,'#e4513f',null);rr(wx-bw/2,my+14,bw,12,6,null,'#1f2a44',2.5);
-    txt(MONS[w].name,wx,my+42,Math.max(14,16*ms),'#fff','center','#1f2a44');
-    txt(MONS[save.partner].name,side,my+20,Math.max(14,16*ms),'#fff','center','#1f2a44');
+    txt(D?D.name:MONS[w].name,wx,my+42,Math.max(14,16*ms),'#fff','center','#1f2a44');
+    if(D)txt(NET.lost?'已離線':D.opp.score,wx,my+66,Math.max(16,18*ms),D.opp.score>G.score?'#ffc53d':'#fff','center','#1f2a44');
+    txt(D?'你':MONS[save.partner].name,side,my+20,Math.max(14,16*ms),'#fff','center','#1f2a44');
   }else mon(C,(save.partner+3)%6,W-side,my,ms,{b:pulse});
   if(!G||G.over)return;
   // 判定線
@@ -455,9 +512,147 @@ addEventListener('keydown',e=>{
   if(e.key=='Escape'){G.paused?resume():pause();return}
   const i=KEYS.findIndex(k=>e.code=='Key'+k);if(i>=0)press(i)});
 $('offset').oninput=e=>{save.offset=+e.target.value;$('offv').textContent=save.offset+' 毫秒';store()};
-$('start').onclick=$('again').onclick=start;$('pause').onclick=pause;$('resume').onclick=resume;$('quit').onclick=$('home').onclick=toMenu;
-document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();if(demo){stopDemo();drawMenu()}}});
+$('start').onclick=()=>start();$('again').onclick=()=>G&&G.duel?rematch():start();$('pause').onclick=pause;$('resume').onclick=resume;$('quit').onclick=$('home').onclick=toMenu;
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!(G&&G.duel))pause();if(demo){stopDemo();drawMenu()}}});
+
+/* ---------- 雙人對戰（PeerJS 直接連線） ----------
+   房主決定歌曲、速度、題庫和亂數種子；兩邊各自出題、播音樂、判定，只互傳分數。 */
+const VER=1, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+let NET={};
+const num=(x,max=1e7)=>Number.isFinite(+x)?Math.max(0,Math.min(max,Math.round(+x))):0;
+const cleanName=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,8)||'對手';
+const myName=()=>$('nick').value.trim().slice(0,8)||MONS[save.partner].name;
+const send=m=>{if(NET.conn&&NET.conn.open)try{NET.conn.send(m)}catch(e){}};
+function dmsg(t,bad){$('dmsg').textContent=t;$('dmsg').classList.toggle('bad',!!bad)}
+function view(v){for(const k of['dchoose','wait','lobby'])$(k).hidden=k!=v;$('duel').hidden=false;$('menu').hidden=$('result').hidden=true}
+function netClose(){
+  clearInterval(NET.beat);clearTimeout(NET.limit);const p=NET.peer;NET={};
+  if(p)p.destroy();if(location.hash)history.replaceState(null,'',location.pathname+location.search)}
+function openDuel(code){
+  stopDemo();if(!$('nick').value)$('nick').value=save.nick||'';
+  view('dchoose');dmsg('');if(code){$('code').value=code;$('join').focus()}
+  if(!window.Peer)dmsg('連線元件沒有載入，請確認 lib 資料夾和 index.html 放在一起。',true)}
+function netStart(){
+  netClose();initAudio();ac.resume();save.nick=$('nick').value.trim();store();
+  NET={ready:false,oppReady:false,rtt:1e9,offset:0,seen:0};return NET}
+const WHY={'peer-unavailable':'找不到這個房間，請確認房號，並請房主停在等待畫面。',
+  'network':'連不上配對伺服器，可能是網路中斷或被防火牆擋住。','server-error':'配對伺服器暫時沒有回應，請稍後再試。',
+  'socket-error':'連不上配對伺服器，這個網路可能擋住了 WebSocket。','socket-closed':'和配對伺服器的連線中斷了。',
+  'browser-incompatible':'這個瀏覽器不支援直接連線，請改用 Chrome 或 Safari。','webrtc':'兩支手機無法直接連線，這個網路可能擋住了裝置互連。'};
+function netFail(type){const h=type;netClose();view('dchoose');dmsg(`${WHY[h]||'連線失敗，請再試一次。'}（代碼：${h}）`,true)}
+function hostRoom(){
+  if(!window.Peer)return openDuel();
+  const n=netStart();n.host=true;
+  n.code=[...crypto.getRandomValues(new Uint8Array(5))].map(b=>ABC[b%ABC.length]).join('');
+  dmsg('正在開房間…');
+  const p=n.peer=new Peer(PRE+n.code);
+  p.on('open',()=>{if(NET==n&&!n.conn)showWait()});
+  p.on('connection',c=>{
+    if(NET!=n||n.conn){c.on('open',()=>{c.send({t:'full'});setTimeout(()=>c.close(),500)});return}
+    wire(n,c)});
+  p.on('disconnected',()=>{if(NET==n&&!p.destroyed)setTimeout(()=>{if(NET==n&&p.disconnected&&!p.destroyed)p.reconnect()},1500)});
+  p.on('error',e=>{if(NET!=n)return;if(e.type=='unavailable-id')return hostRoom();if(!n.conn&&e.type!='peer-unavailable')netFail(e.type)});
+}
+function showWait(){
+  view('wait');$('bigcode').textContent=NET.code;
+  const url=location.origin+location.pathname+'#r='+NET.code,local=location.protocol=='file:'||/^(localhost|127\.|\[::1)/.test(location.hostname);
+  const q=qrcode(0,'M');q.addData(url);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:12,scalable:true});$('qr').hidden=local;
+  $('waithint').textContent=local?'這是電腦本機的網址，手機掃了打不開。請對手用自己的裝置開啟遊戲，再輸入房號。':'請對手用手機相機掃描，或在「雙人對戰」輸入房號。';
+  dmsg('等待對手加入…')}
+function joinRoom(){
+  if(!window.Peer)return openDuel();
+  const code=$('code').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!=5)return dmsg('房號是 5 個英文字母或數字。',true);
+  const n=netStart();n.host=false;n.code=code;dmsg('正在連線…');
+  const p=n.peer=new Peer();
+  n.limit=setTimeout(()=>{if(NET==n&&!n.up)netFail(p.open?'webrtc':'network')},20000);
+  p.on('open',()=>{if(NET==n&&!n.conn)wire(n,p.connect(PRE+code,{reliable:true}))});
+  p.on('error',e=>{if(NET==n&&!n.up)netFail(e.type)})}
+function wire(n,c){
+  n.conn=c;
+  const drop=()=>{if(NET!=n||n.conn!=c||n.lost)return;
+    if(n.host&&!n.up){n.conn=null;return}
+    lostPeer()};
+  c.on('open',()=>{if(NET!=n)return;n.up=true;n.seen=performance.now();clearTimeout(n.limit);
+    send({t:'hi',v:VER,name:myName(),mon:save.partner});
+    if(n.host)sendCfg();
+    clearInterval(n.beat);n.beat=setInterval(beatNet,1500);beatNet()});
+  c.on('data',m=>{if(NET==n&&n.conn==c&&m&&typeof m=='object'){n.seen=performance.now();onMsg(m)}});
+  c.on('close',drop);c.on('error',drop);
+  if(n.host)setTimeout(()=>{if(NET==n&&n.conn==c&&!n.up){n.conn=null;c.close();dmsg('有人嘗試加入，但兩支裝置連不起來，網路可能擋住了直接連線。',true)}},20000)}
+function lostPeer(){
+  NET.lost=true;clearInterval(NET.beat);
+  if(G&&G.duel){if(G.over)duelResult();return}      // 對戰中斷線：讓玩家把歌打完
+  netClose();view('dchoose');dmsg('對手離開了。',true)}
+function beatNet(){
+  send({t:'ping',c:performance.now()});
+  if(!$('lobby').hidden&&performance.now()-NET.seen>8000)dmsg('對手的訊號不穩定…',true);
+  if(performance.now()-NET.seen>30000)lostPeer();
+  if(NET.up&&!NET.path)findPath(NET)}
+async function findPath(n){                // 顯示實際連線方式，方便測試學校網路
+  try{const st=await n.conn.peerConnection.getStats();let pair;const by={};
+    st.forEach(r=>{by[r.id]=r;if(r.type=='candidate-pair'&&r.state=='succeeded'&&(r.nominated||r.selected))pair=r});
+    if(!pair)return;const a=by[pair.localCandidateId],b=by[pair.remoteCandidateId];
+    n.path=[a,b].some(x=>x&&x.candidateType=='relay')?'經轉送伺服器':'直接連線';drawLobby()}catch(e){}}
+const sendCfg=()=>send({t:'cfg',song:save.song,level:save.level,tables:save.tables});
+const goodCfg=m=>SONGS_OK(m.song)&&Number.isInteger(m.level)&&!!LEVELS[m.level]&&Array.isArray(m.tables)&&m.tables.length>0&&m.tables.length<10&&m.tables.every(x=>Number.isInteger(x)&&x>0&&x<10);
+function onMsg(m){
+  const now=performance.now(),n=NET;
+  if(m.t=='ping')return send({t:'pong',c:m.c,h:now});
+  if(m.t=='pong'){const r=now-m.c;if(!(r>=0)||!Number.isFinite(m.h))return;n.last=r;
+    if(r<=n.rtt){n.rtt=r;n.offset=m.h-(m.c+r/2)}      // 往返最快的那次最準
+    if(!$('lobby').hidden)drawLobby();return}
+  if(m.t=='full'){netClose();view('dchoose');return dmsg('這個房間已經有兩個人了。',true)}
+  if(m.t=='hi'){
+    if(m.v!=VER){netClose();view('dchoose');return dmsg('兩邊的遊戲版本不同，請都重新整理網頁。',true)}
+    n.name=cleanName(m.name);n.mon=MONS[m.mon]?+m.mon:0;view('lobby');dmsg('');return drawLobby()}
+  if(m.t=='cfg'&&!n.host&&goodCfg(m)){n.cfg={song:m.song,level:m.level,tables:[...m.tables]};n.ready=false;send({t:'ready',on:false});return drawLobby()}
+  if(m.t=='ready'){n.oppReady=!!m.on;return drawLobby()}
+  if(m.t=='go'&&!n.host&&n.ready&&goodCfg(m)&&Number.isFinite(m.at))
+    return begin({song:m.song,level:m.level,tables:[...m.tables],seed:num(m.seed,2**31),at:m.at-n.offset});
+  if(m.t=='s'){
+    const D=G&&G.duel;if(!D||m.id!==D.seed)return;
+    const miss=num(m.miss,999),sc=num(m.score);if(sc>D.opp.score)D.hop=now;if(miss>D.opp.miss)D.sad=now;
+    D.opp={score:sc,best:num(m.best,999),miss,perfect:num(m.perfect,999),done:!!m.done};
+    if(G.over)duelResult()}
+}
+function begin(c){NET.ready=NET.oppReady=false;start({...c,name:NET.name,mon:NET.mon,opp:{score:0,best:0,miss:0,perfect:0,done:false},hop:-9,sad:-9})}
+function sendScore(){if(G&&G.duel)send({t:'s',id:G.duel.seed,score:G.score,best:G.best,miss:G.cnt.Miss,perfect:G.cnt.Perfect,done:!!G.duel.done})}
+function drawLobby(){
+  const n=NET;if(!n.name||G&&!G.over)return;
+  const draw=(id,k)=>{const c=$(id).getContext('2d');c.clearRect(0,0,260,200);mon(c,k,130,188,1.35)};
+  draw('c1',save.partner);draw('c2',n.mon);$('n1').textContent=myName()+'（你）';$('n2').textContent=n.name;
+  $('s1').textContent=n.host?'房主':n.ready?'準備好了':'還沒準備';$('s2').textContent=n.host?(n.oppReady?'準備好了':'還沒準備'):'房主';
+  const c=n.host?save:n.cfg;$('hostset').hidden=!n.host;
+  if(n.host){$('dsong').value=save.song;$('dlevel').value=save.level}
+  $('dinfo').textContent=(c?`${n.host?'':SONGS[c.song].name+'・'+LEVELS[c.level].name+'・'}練習 ${c.tables.join('、')} 的乘法。`:'')
+    +(n.last!=null?`延遲 ${Math.round(n.last)} 毫秒`:'')+(n.path?`，${n.path}。`:'');
+  $('ready').textContent=n.host?(n.oppReady?'開始對戰':'等對手按下準備'):n.ready?'等房主開始…':'準備好了';
+  $('ready').disabled=n.host?!n.oppReady:n.ready||!c}
+function readyClick(){
+  initAudio();ac.resume();
+  if(!NET.host){NET.ready=true;send({t:'ready',on:true});return drawLobby()}
+  if(!NET.oppReady)return;
+  const c={song:save.song,level:save.level,tables:[...save.tables],seed:crypto.getRandomValues(new Uint32Array(1))[0]>>>1,at:performance.now()+2000};
+  send({t:'go',...c});begin(c)}
+function duelResult(){
+  const D=G.duel,o=D.opp,me=G.score,wait=!o.done&&!NET.lost,box=$('rduel');
+  $('rt').textContent=wait?'等對手打完…':NET.lost&&!o.done?'對手中途離線':me>o.score?'你贏了！':me<o.score?D.name+' 獲勝，再挑戰一次！':'平手！';
+  const tb=document.createElement('table'),row=(tag,...v)=>{const r=tb.insertRow();v.forEach(x=>{const c=document.createElement(tag);c.textContent=x;r.append(c)})};
+  const N=G.notes.length;row('th','','你',D.name);row('td','分數',me,o.score);
+  row('td','答錯或漏答',G.cnt.Miss,o.miss);row('td','最高連擊',G.best,o.best);row('td','Perfect',G.cnt.Perfect,o.perfect);
+  box.replaceChildren(tb);$('rs').hidden=true}
+function rematch(){
+  if(!NET.up||NET.lost){netClose();G=null;view('dchoose');return dmsg('對手已經離線，請重新開房間。',true)}
+  G=null;view('lobby');dmsg('');drawLobby();resize()}
+SONGS.forEach((x,i)=>$('dsong').add(new Option(x.name+'（'+x.style+'）',i)));LEVELS.forEach((x,i)=>$('dlevel').add(new Option(x.name,i)));
+$('dsong').onchange=$('dlevel').onchange=()=>{save.song=+$('dsong').value;save.level=+$('dlevel').value;store();NET.oppReady=false;sendCfg();drawLobby()};
+$('duelbtn').onclick=()=>openDuel();$('host').onclick=hostRoom;$('join').onclick=joinRoom;$('ready').onclick=readyClick;$('dleave').onclick=toMenu;
+$('code').addEventListener('keydown',e=>{if(e.key=='Enter')joinRoom()});
+addEventListener('pagehide',()=>{if(NET.peer)NET.peer.destroy()});
+
 drawMenu();resize();requestAnimationFrame(frame);
+{const m=/^#r=([A-Za-z0-9]{5})$/.exec(location.hash);if(m)openDuel(m[1].toUpperCase())}
 </script>
 </body>
 </html>
