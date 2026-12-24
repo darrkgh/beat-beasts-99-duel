@@ -118,7 +118,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
 <div class="screen" id="help" hidden><div class="card">
   <h2>玩法說明</h2>
   <div class="how" id="how"></div>
-  <p><b>收集夥伴</b>：每局會遇見一隻，腳下的默契值集滿 100% 就加入。默契值會留到下一局，最少要玩兩局。答得越準加越多，答錯會扣掉這局累積的。★★ 要選普通以上，★★★ 只在挑戰出現。</p>
+  <p><b>收集夥伴</b>：每局會遇見一隻，腳下的默契值集滿 100% 就加入。默契值會留到下一局，最少要玩三局。答得越準加越多，答錯會扣掉這局累積的。★★ 要選普通以上，★★★ 只在挑戰出現。</p>
   <p>電腦也可以用鍵盤 S、D、F、J、K、L 作答。</p>
   <button class="go" id="helpok">知道了</button>
 </div></div>
@@ -189,8 +189,8 @@ const MONS=[
   {name:'鈸鈸',col:'#f08fb0',tier:1},{name:'提提',col:'#cf6f45',tier:2},{name:'風風',col:'#e2645c',tier:2},
   {name:'唱盤喵',col:'#6f9be6',tier:3},{name:'管風龍',col:'#4fb286',tier:3},{name:'麥克王',col:'#dfe6f2',tier:3}];
 // 默契值：每題加減的點數；一局的上限是 100 ÷ NEED × PACE（%），沒集滿會留到下一局（save.bond）
-// PACE 越小越難收集：.5 = 全部 Perfect 也至少要兩局
-const BOND={Perfect:1,Great:.85,Good:.6,Miss:-1.5}, NEED=[0,.7,.83,.9], PACE=.5;
+// PACE 越小越難收集：1/3 = 全部 Perfect 也至少要三局
+const BOND={Perfect:1,Great:.85,Good:.6,Miss:-1.5}, NEED=[0,.7,.83,.9], PACE=1/3;
 const stars=i=>'★'.repeat(MONS[i].tier);
 
 /* ---------- 存檔 ---------- */
