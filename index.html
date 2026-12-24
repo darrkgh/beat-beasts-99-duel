@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>音獸九九</title>
+<style>
+:root{--ink:#1f2a44;--cream:#fff6dd;--coral:#e4513f;--sun:#ffc53d;--leaf:#2f7d6b;--mute:#5b6478}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--ink);
+  font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:3px solid var(--coral);outline-offset:3px}
+#game{height:100dvh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;inset:0 0 auto;display:flex;gap:16px;align-items:center;padding:12px 16px;font-weight:700;font-variant-numeric:tabular-nums}
+#hud b{font-size:24px}
+#bar{flex:1;height:8px;border-radius:4px;background:#1f2a4433;overflow:hidden}
+#bar i{display:block;height:100%;width:100%;background:var(--ink);transform:scaleX(0);transform-origin:left}
+#pause{background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;min-height:44px}
+#pads{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;padding:12px max(12px,calc(50vw - 520px)) max(14px,env(safe-area-inset-bottom));background:var(--ink)}
+.pad{touch-action:none;background:var(--cream);border-radius:14px;height:clamp(76px,15vh,116px);font-size:clamp(30px,5vw,48px);font-weight:800;line-height:1;
+  box-shadow:0 6px 0 #c9b98d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-variant-numeric:tabular-nums}
+.pad small{font-size:13px;color:var(--mute);font-weight:700}
+.pad.down{transform:translateY(4px);box-shadow:0 2px 0 #c9b98d}
+.pad.ok{background:#8fe0a8}.pad.no{background:#ff9d8f}.pad.tip{background:var(--sun)}
+@media (hover:none){.pad small{display:none}}
+@media (max-width:620px){#pads{grid-template-columns:repeat(3,1fr)}.pad{height:clamp(62px,10vh,88px)}}
+.screen{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:16px;background:#1f2a4466}
+.card{background:var(--cream);border-radius:20px;padding:clamp(18px,3.5vw,32px);width:min(680px,100%);display:grid;gap:18px}
+h1{font-size:clamp(34px,6vw,50px);line-height:1.1;letter-spacing:.04em}
+h2{font-size:28px}
+h3{font-size:16px;margin-bottom:8px}
+p{line-height:1.6}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#fff;border:2px solid #d9cba2;border-radius:10px;min-width:46px;min-height:46px;padding:6px 14px;font-weight:700}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.go{background:var(--coral);color:#fff;font-weight:800;font-size:21px;border-radius:14px;padding:14px 28px;min-height:54px}
+.go:hover{background:#cc4232}
+.plain{background:#fff;border:2px solid #d9cba2;border-radius:14px;padding:12px 22px;font-weight:700;min-height:54px}
+.songs{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
+.song{padding:10px 8px;display:grid;gap:3px;text-align:center}
+.song small{font-size:12px;font-weight:400}
+#start{position:sticky;bottom:0;box-shadow:0 0 0 8px var(--cream)}
+.band{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.mon{background:#fff;border:2px solid #d9cba2;border-radius:12px;padding:6px 2px 8px;font-size:14px;font-weight:700}
+.mon canvas{position:static;width:100%;height:76px}
+.mon[aria-pressed=true]{border-color:var(--coral);background:#ffe9d8}
+.mon:disabled{color:var(--mute);cursor:default}
+@media (max-width:520px){.band{grid-template-columns:repeat(3,1fr)}}
+label{display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
+.stats{display:flex;flex-wrap:wrap;gap:8px 24px;font-variant-numeric:tabular-nums}
+.stats b{font-size:24px;display:block}
+.fix{background:#fff;border-radius:10px;padding:8px 14px;font-weight:700;font-size:18px}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="hud" hidden><span>分數 <b id="score">0</b></span><div id="bar"><i></i></div><button id="pause">暫停</button></div>
+  </div>
+  <div id="pads" hidden></div>
+</div>
+
+<div class="screen" id="menu"><div class="card">
+  <div><h1>音獸九九</h1>
+  <p>題目跟著音樂走過來，碰到紅線的那一刻，點下正確答案。答對就能讓野生音獸加入你的樂團！</p></div>
+  <div><h3>練習哪幾個數的乘法？（可複選）</h3><div class="row" id="tables"></div></div>
+  <div><h3>選一首歌（點一下試聽，再點一下停止）</h3><div class="songs" id="songs"></div></div>
+  <div><h3>速度</h3><div class="row" id="levels"></div></div>
+  <div><h3>我的樂團（點選出場夥伴）</h3><div class="band" id="band"></div></div>
+  <label>聲音和畫面對不上時調整：<input type="range" id="offset" min="-200" max="200" step="10"><span id="offv"></span></label>
+  <button class="go" id="start">開始演奏</button>
+</div></div>
+
+<div class="screen" id="paused" hidden><div class="card" style="width:min(380px,100%)">
+  <h2>暫停中</h2><button class="go" id="resume">繼續</button><button class="plain" id="quit">回主畫面</button>
+</div></div>
+
+<div class="screen" id="result" hidden><div class="card">
+  <h2 id="rt"></h2><div class="stats" id="rs"></div>
+  <div id="rjoin"></div><div id="rfix"></div>
+  <div class="row"><button class="go" id="again">再玩一次</button><button class="plain" id="home">回主畫面</button></div>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id), TAU=Math.PI*2;
+const KEYS=['S','D','F','J','K','L'];
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+/* ---------- 可調整的遊戲設定 ---------- */
+const LEVELS=[
+  {name:'輕鬆',bpm:110,seen:4.3,win:.60,key:0, beats:[0,4,8,12,16,20,24]},
+  {name:'普通',bpm:124,seen:3.8,win:.46,key:2, beats:[0,4,8,10,12,16,18,20,24]},
+  {name:'挑戰',bpm:138,seen:3.2,win:.42,key:-3,beats:[0,2,4,6,8,10,12,14,16,18,20,22,24]}
+];
+const PERFECT=.13, GREAT=.28;          // 判定範圍（秒）
+const SECTIONS=4, SEC_BEATS=32, LEAD=8; // 每段 32 拍，每段換一組答案
+const MONS=[
+  {name:'咚咚',col:'#ef7c5a'},{name:'鈴搖',col:'#f4bd45'},{name:'弦角',col:'#9b83d6'},
+  {name:'呼嚕號',col:'#3fa9b5'},{name:'鍵毛蟲',col:'#f3ead2'},{name:'沙沙',col:'#7dbb5b'}];
+
+/* ---------- 存檔 ---------- */
+const SONGS_OK=i=>Number.isInteger(i)&&i>=0&&i<5;
+let save={tables:[2,3,4,5],level:0,offset:0,band:[0],partner:0,song:0};
+try{save={...save,...JSON.parse(localStorage.getItem('onju99')||'{}')}}catch(e){}
+if(!SONGS_OK(save.song))save.song=0;
+const store=()=>{try{localStorage.setItem('onju99',JSON.stringify(save))}catch(e){}};
+
+/* ---------- 音樂：全部由程式即時合成 ---------- */
+let ac,master,noise,synth,duck;
+function initAudio(ctx){
+  if(ac&&!ctx)return;
+  ac=ctx||new (window.AudioContext||window.webkitAudioContext)();
+  const comp=ac.createDynamicsCompressor(); comp.threshold.value=-14; comp.ratio.value=5; comp.connect(ac.destination);
+  master=ac.createGain(); master.gain.value=.6; master.connect(comp);
+  duck=ac.createGain(); duck.connect(master);                 // 側鏈：大鼓一響，合成器就讓位
+  synth=ac.createBiquadFilter(); synth.type='lowpass'; synth.Q.value=1.5; synth.frequency.value=2000; synth.connect(duck);
+  noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
+  const d=noise.getChannelData(0); for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+}
+function env(t,vol,dur,to=master){const g=ac.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+dur);g.connect(to);return g}
+function tone(midi,t,dur,vol,type='triangle',to=master,detune=0){
+  const o=ac.createOscillator();o.type=type;o.frequency.value=440*2**((midi-69)/12);o.detune.value=detune;
+  o.connect(env(t,vol,dur,to));o.start(t);o.stop(t+dur+.02)}
+function kick(t,spb,v=.85,dip=.3){
+  const o=ac.createOscillator();o.frequency.setValueAtTime(170,t);o.frequency.exponentialRampToValueAtTime(46,t+.09);
+  o.connect(env(t,v,.3));o.start(t);o.stop(t+.33);hiss(t,v*.14,.02,3000);
+  duck.gain.setValueAtTime(dip,t);duck.gain.linearRampToValueAtTime(1,t+spb*.7)}
+function hiss(t,vol,dur,freq,type='highpass'){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noise;f.type=type;f.frequency.value=freq;s.connect(f);f.connect(env(t,vol,dur));s.start(t);s.stop(t+dur)}
+function clap(t,v=.4){hiss(t,v*.6,.03,1300,'bandpass');hiss(t+.014,v,.16,1500,'bandpass')}
+function saws(ch,t,dur,vol){for(const n of ch)for(const d of [-13,0,13])tone(n,t,dur,vol,'sawtooth',synth,d)}
+/* ---------- 曲目（全部原創） ----------
+   每小節 16 格：x = 發聲。rate = 速度倍率。chords = 每小節一個和弦（MIDI 音高）。
+   hook = 主旋律，數字是和弦的第幾個音（3 = 高八度根音），. = 休止。
+   四段結構共用：鋪陳、堆疊、Drop、Drop 加強版 */
+const SONGS=[
+  {name:'霓虹衝刺',style:'電子舞曲',rate:1,roll:true,dip:.3,kickV:.85,cut:[900,1800,700,5500,6500],
+   chords:[[45,48,52],[41,45,48],[38,41,45],[40,43,47],[45,48,52],[48,52,55],[41,45,48],[43,47,50]],
+   kick:'x...x...x...x...',clap:'....x.......x...',hat:'..x...x...x...x.',
+   bass:'..x...x...x...x.',bassW:'sawtooth',bassV:.6,sub:true,stab:'x..x..x...x..x..',stabW:'saws',stabV:.13,stabL:2.4,
+   hook:['0.2..1.3..2.1.0.','2..3.2.1..0.12..'],lead:['square','sawtooth'],leadV:.2,arp:'square',arpV:.04},
+  {name:'棉花糖雲',style:'夢幻 Future Bass',rate:.94,roll:true,dip:.35,kickV:.8,cut:[1200,2200,900,5000,5200],
+   chords:[[41,45,48,52],[43,47,50,54],[40,43,47,50],[45,48,52,55],[41,45,48,52],[43,47,50,54],[48,52,55,59],[48,52,55,59]],
+   kick:'x.....x...x.....',clap:'........x.......',hat:'x.x.x.xxx.x.x.x.',
+   bass:'x.....x...x.....',bassW:'triangle',bassV:.7,sub:false,stab:'x.x.xxx.x.xxx.x.',stabW:'saws',stabV:.11,stabL:1.7,
+   hook:['2...3.2...1...0.','1.2...3...2.1...'],lead:['triangle','sine'],leadV:.32,arp:'sine',arpV:.09},
+  {name:'像素大冒險',style:'復古 8-bit',rate:1.04,roll:true,dip:.8,kickV:.7,cut:[5000,5000,5000,7000,9000],
+   chords:[[48,52,55],[43,47,50],[45,48,52],[41,45,48],[48,52,55],[40,43,47],[41,45,48],[43,47,50]],
+   kick:'x.....x.x.......',clap:'....x.......x..x',hat:'x.x.x.x.x.x.x.x.',
+   bass:'x.x.x.x.x.x.x.x.',bassW:'triangle',bassV:.6,sub:false,stab:'................',stabW:'square',stabV:.05,stabL:1,
+   hook:['0.12.3.2.1.2.0..','3.3.2.1.2..1.012'],lead:['square'],leadV:.2,arp:'square',arpV:.075,arpFast:true},
+  {name:'雷霆號令',style:'高速 Hardcore',rate:1.12,roll:true,dip:.2,kickV:1,cut:[1000,2200,800,6000,8000],
+   chords:[[40,43,47],[40,43,47],[36,40,43],[38,42,45],[40,43,47],[43,47,50],[36,40,43],[47,51,54]],
+   kick:'x...x...x...x...',clap:'....x.......x...',hat:'..x...x...x...x.',
+   bass:'.xxx.xxx.xxx.xxx',bassW:'sawtooth',bassV:.42,sub:true,stab:'x.....x.....x...',stabW:'saws',stabV:.13,stabL:3,
+   hook:['3..2..1.3..2..1.','0.1.2.3.2.2.1.1.'],lead:['sawtooth','square'],leadV:.2,arp:'sawtooth',arpV:.045},
+  {name:'午後散步',style:'輕鬆 Lo-fi',rate:.82,roll:false,dip:.7,kickV:.6,cut:[1100,1100,1300,1700,2000],
+   chords:[[38,41,45,48],[43,47,50,53],[48,52,55,59],[45,48,52,55],[38,41,45,48],[43,47,50,53],[40,43,47,50],[45,48,52,55]],
+   kick:'x......x..x.....',clap:'....x.......x...',hat:'x.x.x.x.x.x.x.x.',
+   bass:'x.....x...x...x.',bassW:'triangle',bassV:.6,sub:false,stab:'x.....x.........',stabW:'triangle',stabV:.2,stabL:5,
+   hook:['..2...1.....0...','..1.2...3...2...'],lead:['sine'],leadV:.38,arp:'sine',arpV:.06}
+];
+const LV=(i,song)=>{                    // 依歌曲速度換算判定，避免前後題重疊
+  const l=LEVELS[i],bpm=Math.round(l.bpm*song.rate),spb=60/bpm,gap=Math.min(...l.beats.slice(1).map((b,j)=>b-l.beats[j]));
+  return {...l,bpm,seen:Math.min(l.seen,7.8*spb),win:Math.min(l.win,gap*spb*.48)}};
+function playStep(step,t,g){            // step = 十六分音符
+  const S=g.song,spb=g.spb,q=spb/4,k=g.lv.key,s=step-LEAD*4,hit=(p,e)=>p[e]=='x';
+  if(s<0){                               // 預備拍
+    if(step%4==0)tone(step%16==0?88:81,t,.08,.22,S.roll?'square':'triangle');
+    if(step>=16&&S.roll)hiss(t,.03+.008*(step-16),q*1.1,600+(step-16)*300,'bandpass');
+    return }
+  const sec=Math.floor(s/128),i=s%128,bar=Math.floor(i/16),e=i%16,ch=S.chords[bar],drop=sec>=2,x=i/128;
+  const roll=S.roll&&sec==1&&bar>=6;
+  synth.frequency.setValueAtTime(sec==0?S.cut[0]+(S.cut[1]-S.cut[0])*x:sec==1?S.cut[2]+(S.cut[3]-S.cut[2])*x*x:S.cut[4],t);
+  if(hit(S.kick,e)&&!(roll&&bar==7))kick(t,spb,S.kickV,S.dip);
+  if(hit(S.clap,e)&&!roll)clap(t,(drop?.45:.3)*(S.roll?1:.6));
+  if(hit(S.hat,e))hiss(t,(drop?.15:.1)*(e%4==2?1:.55)*(S.roll?1:.6),.07,8000);
+  if(roll){                              // Drop 前的小鼓連打與漸升音
+    const r=(bar-6)*16+e; if(bar==7||e%2==0)clap(t,.12+r*.008);
+    hiss(t,.03+r*.004,q*1.1,500+r*170,'bandpass'); }
+  if(drop&&i==0&&S.roll)hiss(t,.32,.95,4000);
+  const root=(ch[0]>43?ch[0]-12:ch[0])+k;
+  if(!roll&&hit(S.bass,e))tone(root,t,q*1.9,S.bassV*(drop?1:.55),S.bassW,S.bassW=='triangle'?duck:synth);
+  if(!roll&&S.sub&&e%4)tone(root,t,q*1.1,drop?.4:.2,'sine',duck);
+  if(drop||!S.roll?hit(S.stab,e):sec==1&&e%4==0){
+    const c=ch.map(n=>n+12+k),v=S.stabV*(drop?1:.55),len=q*(drop||!S.roll?S.stabL:3.6);
+    if(S.stabW=='saws')saws(c,t,len,v*3/c.length);else for(const n of c)tone(n,t,len,v,S.stabW,synth); }
+  const h=S.hook[bar%2][e];
+  if(h!='.'){const n=(h=='3'?ch[0]+12:ch[+h])+24+k,v=S.leadV*(drop?1:.62);
+    tone(n,t,q*2,v,S.lead[0],synth);
+    if(drop&&S.lead[1])tone(n,t,q*2,v*.8,S.lead[1],synth,9);
+    tone(n,t+q*3,q*1.5,v*.18,'triangle',duck); }  // 回音
+  if((sec==3||S.arpFast&&sec)&&(S.arpFast||e%2==0))tone(ch[[0,1,2,1][(S.arpFast?e:e/2)%4]]+(S.arpFast?24:36)+k,t,q*.9,S.arpV,S.arp,duck);
+}
+const chordNow=g=>g.song.chords[Math.floor(Math.max(0,(songTime()/g.spb-LEAD))%32/4)];
+
+/* 選單試聽：播放 Drop 的前 8 小節 */
+let demo=null;
+function stopDemo(){if(!demo)return;clearInterval(demo.timer);demo=null;const t=ac.currentTime;master.gain.cancelScheduledValues(t);master.gain.setTargetAtTime(0,t,.02);master.gain.setValueAtTime(.6,t+.3)}
+function playDemo(){
+  stopDemo();initAudio();ac.resume();
+  const song=SONGS[save.song],lv=LV(save.level,song),spb=60/lv.bpm,first=(LEAD+64)*4,d={song,lv,spb,n:0,t0:ac.currentTime+.35};
+  d.timer=setInterval(()=>{
+    while(d.n<128){const t=d.t0+d.n*spb/4;if(t>ac.currentTime+.15)return;playStep(first+d.n++,Math.max(t,ac.currentTime),d)}
+    if(ac.currentTime>d.t0+32*spb){stopDemo();drawMenu()}},25);
+  demo=d}
+
+/* ---------- 出題 ---------- */
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function makeSection(tables,count){
+  const facts=shuffle(tables.flatMap(a=>[1,2,3,4,5,6,7,8,9].map(b=>[a,b])));
+  const set=[]; for(const [a,b] of facts){if(!set.includes(a*b))set.push(a*b); if(set.length==6)break}
+  const pool=facts.filter(([a,b])=>set.includes(a*b)), out=[]; let bag=[], last=-1;
+  while(out.length<count){
+    if(!bag.length)bag=shuffle([...pool]);
+    let i=bag.findIndex(([a,b])=>a*b!=last);
+    if(i<0){bag=shuffle([...pool]);continue}
+    const [a,b]=bag.splice(i,1)[0]; last=a*b; out.push({a,b,ans:last});
+  }
+  return {answers:set.sort((x,y)=>x-y),qs:out};
+}
+
+/* ---------- 遊戲流程 ---------- */
+let G=null, timer, fx=[], flash=null;
+const songTime=()=>ac.currentTime-G.t0-(ac.outputLatency||ac.baseLatency||0)-save.offset/1000;
+function start(){
+  stopDemo(); initAudio(); ac.resume();
+  const song=SONGS[save.song], lv=LV(save.level,song), spb=60/lv.bpm, notes=[], boards=[];
+  for(let s=0;s<SECTIONS;s++){
+    const m=makeSection(save.tables,lv.beats.length); boards.push(m.answers);
+    m.qs.forEach((q,i)=>notes.push({...q,sec:s,t:(LEAD+s*SEC_BEATS+lv.beats[i])*spb,state:0}));
+  }
+  const fresh=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)));
+  const old=shuffle(MONS.map((_,i)=>i).filter(i=>save.band.includes(i)&&i!=save.partner));
+  G={song,lv,spb,notes,boards,t0:ac.currentTime+.35,step:0,cur:0,sec:-1,score:0,combo:0,best:0,
+     cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[...fresh,...old].slice(0,3),wi:0,harm:0,shown:0,joined:[],
+     gain:100/(notes.length/3*.85),hop:-9,sad:-9,arrive:0,paused:false};
+  fx=[];flash=null;$('score').textContent=0;
+  $('menu').hidden=$('result').hidden=$('paused').hidden=true;$('hud').hidden=$('pads').hidden=false;
+  setBoard(0); resize();
+  clearInterval(timer);timer=setInterval(tick,25);
+}
+function tick(){
+  if(!G||G.paused)return;
+  while(true){const t=G.t0+G.step*G.spb/4; if(t>ac.currentTime+.15)break; playStep(G.step++,Math.max(t,ac.currentTime),G)}
+}
+function setBoard(s){
+  G.sec=s;[...$('pads').children].forEach((p,i)=>{p.firstChild.textContent=G.boards[s][i];p.className='pad'});
+}
+function padFx(i,c){const p=$('pads').children[i];if(!p)return;p.classList.add(c);setTimeout(()=>p.classList.remove(c),c=='tip'?650:200)}
+function say(text,col,sub){flash={text,col,sub,at:performance.now()}}
+function advance(){G.cur++}
+function fail(n,label){
+  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;G.sad=performance.now();
+  G.wrong.set(n.a+'×'+n.b,n);say(label,'#c03a2b',`${n.a} × ${n.b} = ${n.ans}`);
+  if(n.sec==G.sec)padFx(G.boards[n.sec].indexOf(n.ans),'tip');
+  advance();
+}
+function press(i){
+  if(!G||G.paused||G.over)return;
+  padFx(i,'down');
+  const n=G.notes[G.cur]; if(!n)return;
+  const d=songTime()-n.t;
+  if(d<-G.lv.win){say('等它到紅線','#1f2a44');return}
+  if(G.boards[G.sec][i]!=n.ans){padFx(i,'no');tone(45,ac.currentTime,.18,.25,'sawtooth');fail(n,'答錯了');return}
+  const e=Math.abs(d), j=e<=PERFECT?'Perfect':e<=GREAT?'Great':'Good';
+  n.state=1;n.end=performance.now();G.cnt[j]++;G.combo++;G.best=Math.max(G.best,G.combo);
+  G.score+=({Perfect:1000,Great:700,Good:400})[j]+Math.min(G.combo,50)*10;$('score').textContent=G.score;
+  padFx(i,'ok');
+  const ch=chordNow(G),t=ac.currentTime;[0,1,2].forEach(k=>tone(ch[k]+36+G.lv.key,t+k*.03,.3,.16,'sine'));
+  say(j,{Perfect:'#d23f2d',Great:'#1c6b5a',Good:'#1f2a44'}[j],j=='Perfect'?'':d<0?'再晚一點點':'再早一點點');
+  G.hop=performance.now();burst(j=='Perfect'?16:8);
+  G.harm+=G.gain*({Perfect:1.1,Great:1,Good:.8})[j];
+  if(G.harm>=100&&G.wi<G.wild.length){
+    const w=G.wild[G.wi++];G.joined.push(w);G.harm=G.wi<G.wild.length?G.harm-100:100;G.shown=0;G.arrive=performance.now();
+    if(!save.band.includes(w)){save.band.push(w);store()}
+    G.banner={text:MONS[w].name+' 加入樂團！',at:performance.now()};
+    [0,4,7,12].forEach((k,x)=>tone(72+k+G.lv.key,t+x*.08,.35,.2));
+  }
+  advance();
+}
+function finish(){
+  G.over=true;clearInterval(timer);
+  const N=G.notes.length,ok=N-G.cnt.Miss,pct=Math.round(ok/N*100);
+  $('rt').textContent=pct==100?'全部答對，太厲害了！':pct>=80?'演奏成功！':pct>=50?'越來越熟了！':'再練一次會更好！';
+  $('rs').innerHTML=[['分數',G.score],['答對',`${ok} / ${N}`],['最高連擊',G.best],['Perfect',G.cnt.Perfect],['Great',G.cnt.Great],['Good',G.cnt.Good]]
+    .map(([a,b])=>`<span>${a}<b>${b}</b></span>`).join('');
+  $('rjoin').innerHTML=G.joined.length?`<h3>這次一起演奏的音獸</h3><p>${G.joined.map(i=>MONS[i].name).join('、')}</p>`:'<p>這次沒有音獸加入，多答對幾題牠們就會來。</p>';
+  $('rfix').innerHTML=G.wrong.size?`<h3>這幾題再記一下</h3><div class="row">${[...G.wrong.values()].map(n=>`<span class="fix">${n.a} × ${n.b} = ${n.ans}</span>`).join('')}</div>`:'';
+  $('result').hidden=false;$('hud').hidden=$('pads').hidden=true;resize();$('again').focus();
+}
+function pause(){if(!G||G.over||G.paused)return;G.paused=true;ac.suspend();$('paused').hidden=false;$('resume').focus()}
+function resume(){if(!G||!G.paused)return;ac.resume().then(()=>{G.paused=false});$('paused').hidden=true}
+function toMenu(){clearInterval(timer);G=null;if(ac)ac.resume();$('menu').hidden=false;$('paused').hidden=$('result').hidden=$('hud').hidden=$('pads').hidden=true;drawMenu();resize()}
+
+/* ---------- 音獸造型（原創） ---------- */
+function mon(c,id,x,y,s,o={}){
+  const m=MONS[id],ink=o.sil||'#1f2a44',col=o.sil||m.col,wh=o.sil||'#fffaf0',b=o.b||0;
+  c.save();c.translate(x,y);c.scale(s*(1+b*.05),s*(1-b*.07));c.lineWidth=3.5;c.strokeStyle=ink;c.lineJoin=c.lineCap='round';
+  const E=(x,y,rx,ry,f,r=0)=>{c.beginPath();c.ellipse(x,y,rx,ry,r,0,TAU);c.fillStyle=o.sil||f;c.fill();c.stroke()};
+  const P=(d,f)=>{const p=new Path2D(d);if(f){c.fillStyle=o.sil||f;c.fill(p)}c.stroke(p)};
+  let ey=-55,ex=13,mouth=true;
+  if(id==0){ // 鼓身，鼓棒耳朵
+    c.save();c.rotate(-b*.12);P('M-20 -74 L-36 -104');E(-37,-107,9,9,'#fff0c9');c.restore();
+    c.save();c.rotate(b*.12);P('M20 -74 L36 -104');E(37,-107,9,9,'#fff0c9');c.restore();
+    E(-20,-4,13,7,col);E(20,-4,13,7,col);
+    P('M-38 -68 Q-50 -36 -36 -8 Q0 6 36 -8 Q50 -36 38 -68 Z',col);E(0,-68,38,13,wh);
+    P('M-42 -22 L-28 -12 L-14 -20 L0 -9 L14 -20 L28 -12 L42 -22');ey=-44;
+  }else if(id==1){ // 鈴鐺身
+    E(-13,-3,11,8,'#c9822b');E(13,-3,11,8,'#c9822b');
+    P('M0 -96 Q-30 -92 -32 -54 Q-33 -28 -48 -12 Q0 2 48 -12 Q33 -28 32 -54 Q30 -92 0 -96 Z',col);
+    P('M-40 -24 Q0 -12 40 -24');P('M0 -96 Q-4 -118 -24 -114 Q-20 -98 0 -96 Q6 -116 24 -112 Q18 -97 0 -96','#5fae7b');
+  }else if(id==2){ // 豎琴角
+    P('M-14 -74 Q-46 -94 -28 -126');P('M14 -74 Q46 -94 28 -126');P('M-28 -122 L28 -122');
+    c.lineWidth=1.8;P('M-12 -121 L-8 -78 M0 -121 L0 -78 M12 -121 L8 -78');c.lineWidth=3.5;
+    P('M-22 -30 L-24 0 M22 -30 L24 0 M-8 -22 L-8 0 M8 -22 L8 0');
+    E(0,-30,32,20,col);E(0,-58,28,24,col);E(-32,-62,11,6,col,.5);E(32,-62,11,6,col,-.5);ey=-60;
+  }else if(id==3){ // 喇叭鼻
+    E(-16,-4,14,7,col);E(18,-4,14,7,col);E(0,-44,40,40,col);E(-24,-82,9,13,col,-.4);E(24,-82,9,13,col,.4);
+    P('M-6 -46 Q-34 -46 -52 -62 L-60 -26 Q-34 -34 -4 -32 Z','#f4bd45');E(-56,-44,8,19,'#d99a2c',-.2);
+    ey=-62;mouth=false;
+  }else if(id==4){ // 琴鍵毛蟲
+    [36,18,0].forEach((k,i)=>E(k+8,-20-i*3+(i%2?b*5:0),19,20,wh));
+    c.fillStyle=ink;[45,27].forEach(k=>c.fillRect(k-4,-42,8,20));
+    E(-20,-44,31,31,col);P('M-30 -73 Q-42 -96 -30 -104 M-10 -73 Q0 -96 -12 -104');E(-30,-106,5,5,'#e4513f');E(-12,-106,5,5,'#e4513f');
+    c.translate(-20,0);ey=-48;
+  }else{ // 沙鈴
+    E(-14,-3,12,7,'#b9824d');E(14,-3,12,7,'#b9824d');P('M-13 -40 L-17 -6 Q0 2 17 -6 L13 -40 Z','#d8a469');
+    c.save();c.rotate(b*.1);E(0,-66,38,35,col);
+    P('M-36 -78 L-24 -70 L-12 -80 L0 -70 L12 -80 L24 -70 L36 -78');c.restore();
+    E(-42,-34,8,12,col,.7);E(42,-34,8,12,col,-.7);ey=-57;
+  }
+  if(!o.sil){
+    c.fillStyle='#1f2a44';
+    if(o.sad){P(`M${-ex-5} ${ey-3} L${-ex+4} ${ey+2} M${ex+5} ${ey-3} L${ex-4} ${ey+2}`)}
+    else for(const k of[-ex,ex]){c.beginPath();c.ellipse(k,ey,4.5,6,0,0,TAU);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(k+1.5,ey-2,1.7,0,TAU);c.fill();c.fillStyle='#1f2a44'}
+    if(mouth){c.lineWidth=3;P(o.sad?`M-5 ${ey+14} Q0 ${ey+9} 5 ${ey+14}`:`M-6 ${ey+9} Q0 ${ey+16} 6 ${ey+9}`)}
+  }
+  c.restore();
+}
+
+/* ---------- 畫面 ---------- */
+const cv=$('cv'),C=cv.getContext('2d');let W=0,H=0;
+function resize(){const r=$('stage').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;cv.width=W*d;cv.height=H*d;C.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',resize);
+function geo(){const top=H*.24,line=H-Math.max(44,H*.12),near=Math.min(W*.42,300),far=near*.42;return{top,line,near,far}}
+const depth=p=>p<=0?0:p**1.5;
+function rr(x,y,w,h,r,f,s,lw=3){C.beginPath();C.roundRect(x,y,w,h,r);if(f){C.fillStyle=f;C.fill()}if(s){C.strokeStyle=s;C.lineWidth=lw;C.stroke()}}
+function txt(t,x,y,size,col,al='center',out){C.font=`800 ${size}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;C.textAlign=al;C.textBaseline='middle';if(out){C.lineJoin='round';C.lineWidth=size*.2;C.strokeStyle=out;C.strokeText(t,x,y)}C.fillStyle=col;C.fillText(t,x,y)}
+function burst(n){if(calm)return;const{line,near}=geo();for(let i=0;i<n;i++){const a=-Math.PI*Math.random();fx.push({x:W/2+(Math.random()-.5)*near,y:line,vx:Math.cos(a)*240,vy:Math.sin(a)*330-60,l:1,c:['#e4513f','#ffc53d','#2f7d6b','#9b83d6'][i%4]})}}
+let prev=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;if(!W)return;
+  const t=G&&!G.over?songTime():now/1000, spb=G?G.spb:.65, beat=t/spb, pulse=calm?0:Math.max(0,1-((beat%1+1)%1)*2.4);
+  if(G&&!G.over&&!G.paused){
+    const n=G.notes[G.cur];
+    if(n&&t-n.t>G.lv.win)fail(n,'來不及了');
+    const nx=G.notes[G.cur];
+    if(nx&&nx.sec!=G.sec&&t>nx.t-6.6*G.spb)setBoard(nx.sec);
+    const end=G.notes[G.notes.length-1].t+4*G.spb;
+    $('bar').firstElementChild.style.transform=`scaleX(${Math.min(1,Math.max(0,t/end))})`;
+    if(t>end)finish();
+  }
+  const g=geo(),cx=W/2;
+  // 天空與山丘
+  const sky=C.createLinearGradient(0,0,0,H*.6);sky.addColorStop(0,'#8fd3d8');sky.addColorStop(1,'#fdeec4');C.fillStyle=sky;C.fillRect(0,0,W,H);
+  C.fillStyle='#ffd873';C.beginPath();C.arc(W*.78,H*.2,Math.min(W,H)*.075+pulse*3,0,TAU);C.fill();
+  const hill=(y,a,k,ph,col)=>{C.fillStyle=col;C.beginPath();C.moveTo(0,H);for(let x=0;x<=W+20;x+=20)C.lineTo(x,y+Math.sin(x/W*k+ph)*a);C.lineTo(W,H);C.fill()};
+  hill(H*.3,H*.05,7,.5,'#9ccf9b');hill(H*.4,H*.04,5,2.4,'#67b388');hill(H*.62,H*.03,4,4,'#4a9c78');
+  // 五線譜小路
+  const at=d=>({y:g.top+(g.line-g.top)*d,w:g.far+(g.near-g.far)*d});
+  const bot=(H-g.top)/(g.line-g.top),A=at(0),B=at(bot);
+  C.fillStyle='#fff6dd';C.beginPath();C.moveTo(cx-A.w/2,A.y);C.lineTo(cx+A.w/2,A.y);C.lineTo(cx+B.w/2,B.y);C.lineTo(cx-B.w/2,B.y);C.fill();
+  C.strokeStyle='#dccb9c';C.lineWidth=2;for(let i=0;i<5;i++){const k=(i-2)/4.6;C.beginPath();C.moveTo(cx+A.w*k,A.y);C.lineTo(cx+B.w*k,B.y);C.stroke()}
+  if(G&&!G.over){ // 小節線跟著拍子前進
+    for(let b=Math.ceil(beat);b<beat+G.lv.seen/G.spb;b++){const q=at(depth(1-(b*G.spb-t)/G.lv.seen));C.globalAlpha=b%4?.35:.9;C.beginPath();C.moveTo(cx-q.w/2,q.y);C.lineTo(cx+q.w/2,q.y);C.stroke()}
+    C.globalAlpha=1;
+  }
+  // 音獸
+  const ms=Math.min(1.5,H/420,W/480), side=Math.max(48*ms+4,cx-g.near/2-Math.min(150,W*.12)), my=H*(W<620?.5:.66);
+  const hop=G&&!calm?Math.max(0,1-(now-G.hop)/260):0, sad=G&&now-G.sad<600;
+  mon(C,save.partner,side,my-Math.sin(hop*Math.PI)*26,ms,{b:pulse,sad});
+  if(G){
+    const w=G.wild[Math.min(G.wi,G.wild.length-1)],inn=Math.min(1,(now-G.arrive)/500);
+    const wx=W-side+(1-inn)*W*.3;
+    mon(C,w,wx,my-(hop?Math.sin(hop*Math.PI)*12:0),ms,{b:pulse});
+    G.shown+=(Math.min(100,G.harm)-G.shown)*Math.min(1,dt*8);
+    const bw=88*ms;rr(wx-bw/2,my+14,bw,12,6,'#fff',null);rr(wx-bw/2,my+14,Math.max(12,bw*G.shown/100),12,6,'#e4513f',null);rr(wx-bw/2,my+14,bw,12,6,null,'#1f2a44',2.5);
+    txt(MONS[w].name,wx,my+42,Math.max(14,16*ms),'#fff','center','#1f2a44');
+    txt(MONS[save.partner].name,side,my+20,Math.max(14,16*ms),'#fff','center','#1f2a44');
+  }else mon(C,(save.partner+3)%6,W-side,my,ms,{b:pulse});
+  if(!G||G.over)return;
+  // 判定線
+  rr(cx-g.near/2-12,g.line-5-pulse*2,g.near+24,10+pulse*4,6,'#e4513f','#1f2a44',2.5);
+  // 題目（由遠到近畫）
+  const near=Math.min(g.near*.92,250),nh=Math.min(74,H*.15);
+  for(let i=G.notes.length-1;i>=0;i--){
+    const n=G.notes[i],p=1-(n.t-t)/G.lv.seen; if(p<0)continue;
+    let al=Math.min(1,p*8),d=Math.min(depth(p),bot),grow=1;
+    if(n.state){const a=(now-n.end)/280;if(a>=1)continue;if(n.hold==null)n.hold=d;d=n.hold;al=1-a;if(n.state==1)grow=1+a*.35}
+    const q=at(d),s=(.48+.52*Math.min(1,d))*grow,cur=i==G.cur;
+    C.globalAlpha=al;
+    rr(cx-near*s/2,q.y-nh*s/2+5*s,near*s,nh*s,18*s,'#1f2a4455');
+    rr(cx-near*s/2,q.y-nh*s/2,near*s,nh*s,18*s,n.state==2?'#ff9d8f':n.state==1?'#8fe0a8':cur?'#ffc53d':'#ffffff','#1f2a44',3);
+    txt(`${n.a} × ${n.b}`,cx,q.y+1,nh*.62*s,'#1f2a44');C.globalAlpha=1;
+  }
+  for(const f of fx){f.l-=dt*1.8;f.x+=f.vx*dt;f.y+=f.vy*dt;f.vy+=700*dt;if(f.l<=0)continue;C.globalAlpha=f.l;C.fillStyle=f.c;C.beginPath();C.arc(f.x,f.y,6,0,TAU);C.fill()}
+  fx=fx.filter(f=>f.l>0);C.globalAlpha=1;
+  // 文字回饋
+  const fs=Math.min(44,W*.085);
+  if(flash){
+    const age=now-flash.at,eq=flash.sub&&flash.sub.includes('=');
+    if(age<550){txt(flash.text,cx,g.line-fs*.95,fs,flash.col,'center','#fff');if(flash.sub&&!eq)txt(flash.sub,cx,g.line+fs*.75,fs*.5,'#1f2a44','center','#fff')}
+    if(eq&&age<1600&&G.combo<2)txt(flash.sub,cx,g.top-24,fs*.85,'#c03a2b','center','#fff');
+  }
+  if(G.combo>1)txt(`${G.combo} 連擊`,cx,g.top-20,Math.min(30,W*.06),'#1f2a44','center','#fff');
+  if(G.banner&&now-G.banner.at<1600)txt(G.banner.text,cx,g.top-Math.min(62,H*.12),Math.min(34,W*.065),'#d23f2d','center','#fff');
+  if(t<4*spb)txt('♪ '+G.song.name,cx,g.top-24,Math.min(34,W*.075),'#1f2a44','center','#fff');
+  if(t<LEAD*spb&&t>=4*spb)txt(8-Math.floor(beat),cx,g.top-20,44,'#1f2a44','center','#fff');
+  if(G.sec>0&&G.notes[G.cur]&&G.notes[G.cur].sec==G.sec&&G.cur%G.lv.beats.length==0&&G.notes[G.cur].t-t>3*spb&&!(G.banner&&now-G.banner.at<1600))
+    txt('換新答案！',cx,g.top-Math.min(62,H*.12),Math.min(30,W*.06),'#1c6b5a','center','#fff');
+}
+
+/* ---------- 選單與操作 ---------- */
+function chip(text,on,fn){const b=document.createElement('button');b.className='chip';b.textContent=text;b.setAttribute('aria-pressed',on);b.onclick=fn;return b}
+function drawMenu(){
+  const f=document.activeElement,box=f&&f.parentElement,at=box&&['tables','songs','levels','band'].includes(box.id)?[box.id,[...box.children].indexOf(f)]:null;
+  const all=save.tables.length==9;
+  $('tables').replaceChildren(...[1,2,3,4,5,6,7,8,9].map(n=>chip(n,save.tables.includes(n),()=>{
+    const s=new Set(save.tables);s.has(n)?s.size>1&&s.delete(n):s.add(n);save.tables=[...s].sort();store();drawMenu()})),
+    chip('全部',all,()=>{save.tables=all?[2]:[1,2,3,4,5,6,7,8,9];store();drawMenu()}));
+  $('levels').replaceChildren(...LEVELS.map((l,i)=>chip(l.name,save.level==i,()=>{save.level=i;store();if(demo)playDemo();drawMenu()})));
+  $('songs').replaceChildren(...SONGS.map((m,i)=>{
+    const on=save.song==i,b=chip('',on,()=>{if(on&&demo)stopDemo();else{save.song=i;store();playDemo()}drawMenu()});
+    b.classList.add('song');
+    b.innerHTML=`<b>${m.name}</b><small>${m.style}</small><small>${on&&demo?'♪ 試聽中':LV(save.level,m).bpm+' BPM'}</small>`;return b}));
+  $('band').replaceChildren(...MONS.map((m,i)=>{
+    const has=save.band.includes(i),b=document.createElement('button'),c=document.createElement('canvas');b.className='mon';b.disabled=!has;
+    b.setAttribute('aria-pressed',save.partner==i);c.width=200;c.height=152;c.style.objectFit='contain';
+    mon(c.getContext('2d'),i,100,142,1.02,has?{}:{sil:'#cfc4a5'});b.append(c,has?m.name:'還沒遇見');
+    b.onclick=()=>{save.partner=i;store();drawMenu()};return b}));
+  $('offset').value=save.offset;$('offv').textContent=save.offset+' 毫秒';
+  if(at&&$(at[0]).children[at[1]])$(at[0]).children[at[1]].focus({preventScroll:true});
+}
+KEYS.forEach((k,i)=>{const b=document.createElement('button');b.className='pad';b.innerHTML=`<span></span><small>${k}</small>`;
+  b.addEventListener('pointerdown',e=>{e.preventDefault();press(i)});b.addEventListener('click',e=>{if(e.detail==0)press(i)});$('pads').append(b)});
+addEventListener('keydown',e=>{
+  if(e.repeat||!G||G.over)return;
+  if(e.key=='Escape'){G.paused?resume():pause();return}
+  const i=KEYS.findIndex(k=>e.code=='Key'+k);if(i>=0)press(i)});
+$('offset').oninput=e=>{save.offset=+e.target.value;$('offv').textContent=save.offset+' 毫秒';store()};
+$('start').onclick=$('again').onclick=start;$('pause').onclick=pause;$('resume').onclick=resume;$('quit').onclick=$('home').onclick=toMenu;
+document.addEventListener('visibilitychange',()=>{if(document.hidden){pause();if(demo){stopDemo();drawMenu()}}});
+drawMenu();resize();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
