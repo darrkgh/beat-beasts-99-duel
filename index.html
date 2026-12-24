@@ -19,6 +19,16 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #hud b{font-size:24px}
 #bar{flex:1;height:8px;border-radius:4px;background:#1f2a4433;overflow:hidden}
 #bar i{display:block;height:100%;width:100%;background:var(--ink);transform:scaleX(0);transform-origin:left}
+#vsb{flex:1;min-width:0;display:grid;grid-template-columns:auto minmax(12px,1fr) auto;gap:10px;align-items:center}
+.side{background:#fffaf0;border:2px solid var(--ink);border-radius:10px;padding:3px 10px;min-width:82px;text-align:center;line-height:1.2}
+.side small{display:block;font-size:13px;max-width:7em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hud .side b{font-size:21px}
+.side.lead{background:var(--sun)}
+#tug{height:12px;border-radius:6px;border:2px solid var(--ink);background:var(--coral);overflow:hidden}
+#tug i{display:block;height:100%;background:var(--leaf);transform:scaleX(.5);transform-origin:left;transition:transform .25s}
+#hud.vsmode{gap:10px;padding:12px 10px}
+#hud.vsmode #solo{display:none}
+#hud.vsmode #bar{position:absolute;top:0;left:0;right:0;height:5px;border-radius:0}
 #pause{background:var(--ink);color:#fff;border-radius:10px;padding:10px 16px;min-height:44px}
 #pads{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;padding:12px max(12px,calc(50vw - 520px)) max(14px,env(safe-area-inset-bottom));background:var(--ink)}
 .pad{touch-action:none;background:var(--cream);border-radius:14px;height:clamp(76px,15vh,116px);font-size:clamp(30px,5vw,48px);font-weight:800;line-height:1;
@@ -79,7 +89,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
 <div id="game">
   <div id="stage">
     <canvas id="cv"></canvas>
-    <div id="hud" hidden><span>分數 <b id="score">0</b></span><div id="bar"><i></i></div><button id="pause">暫停</button></div>
+    <div id="hud" hidden><span id="solo">分數 <b id="score">0</b></span><div id="vsb" hidden><div class="side" id="vme"><small>你</small><b>0</b></div><div id="tug"><i></i></div><div class="side" id="vop"><small></small><b>0</b></div></div><div id="bar"><i></i></div><button id="pause">暫停</button></div>
   </div>
   <div id="pads" hidden></div>
 </div>
@@ -284,7 +294,7 @@ function start(D){                      // D = 對戰設定，單人時沒有
      cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[...fresh,...old].slice(0,3),wi:0,harm:0,shown:0,joined:[],
      gain:100/(notes.length/3*.85),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
   if(D){G.wild=[D.mon];G.gain=0;G.t0=ac.currentTime+(D.at-performance.now())/1000}
-  $('pause').textContent=D?'離開':'暫停';$('duel').hidden=true;
+  $('pause').textContent=D?'離開':'暫停';$('vsb').hidden=!D;$('hud').classList.toggle('vsmode',!!D);if(D)drawVs();$('duel').hidden=true;
   fx=[];flash=null;$('score').textContent=0;
   $('menu').hidden=$('result').hidden=$('paused').hidden=true;$('hud').hidden=$('pads').hidden=false;
   setBoard(0); resize();
@@ -305,7 +315,7 @@ function padFx(i,c){const p=$('pads').children[i];if(!p)return;p.classList.add(c
 function say(text,col,sub){flash={text,col,sub,at:performance.now()}}
 function advance(){G.cur++}
 function fail(n,label){
-  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;G.sad=performance.now();
+  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;G.last='Miss';G.sad=performance.now();
   G.wrong.set(n.a+'×'+n.b,n);say(label,'#c03a2b',`${n.a} × ${n.b} = ${n.ans}`);
   if(n.sec==G.sec)padFx(G.boards[n.sec].indexOf(n.ans),'tip');
   advance();sendScore();
@@ -318,7 +328,7 @@ function press(i){
   if(d<-G.lv.win){say('等它到紅線','#1f2a44');return}
   if(G.boards[G.sec][i]!=n.ans){padFx(i,'no');tone(45,ac.currentTime,.18,.25,'sawtooth');fail(n,'答錯了');return}
   const e=Math.abs(d), j=e<=PERFECT?'Perfect':e<=GREAT?'Great':'Good';
-  n.state=1;n.end=performance.now();G.cnt[j]++;G.combo++;G.best=Math.max(G.best,G.combo);
+  n.state=1;n.end=performance.now();G.cnt[j]++;G.last=j;G.combo++;G.best=Math.max(G.best,G.combo);
   G.score+=({Perfect:1000,Great:700,Good:400})[j]+Math.min(G.combo,50)*10;$('score').textContent=G.score;
   padFx(i,'ok');
   const ch=chordNow(G),t=ac.currentTime;[0,1,2].forEach(k=>tone(ch[k]+36+G.lv.key,t+k*.03,.3,.16,'sine'));
@@ -407,6 +417,26 @@ const depth=p=>p<=0?0:p**1.5;
 function rr(x,y,w,h,r,f,s,lw=3){C.beginPath();C.roundRect(x,y,w,h,r);if(f){C.fillStyle=f;C.fill()}if(s){C.strokeStyle=s;C.lineWidth=lw;C.stroke()}}
 function txt(t,x,y,size,col,al='center',out){C.font=`800 ${size}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;C.textAlign=al;C.textBaseline='middle';if(out){C.lineJoin='round';C.lineWidth=size*.2;C.strokeStyle=out;C.strokeText(t,x,y)}C.fillStyle=col;C.fillText(t,x,y)}
 function burst(n){if(calm)return;const{line,near}=geo();for(let i=0;i<n;i++){const a=-Math.PI*Math.random();fx.push({x:W/2+(Math.random()-.5)*near,y:line,vx:Math.cos(a)*240,vy:Math.sin(a)*330-60,l:1,c:['#e4513f','#ffc53d','#2f7d6b','#9b83d6'][i%4]})}}
+/* 對手即時小畫面：題目兩邊相同，只需要對方的進度和判定就能還原 */
+function miniView(D,t,now,wx,y,ms){
+  let w=Math.min(118,W-(W/2+geo().near/2+18)-6),h=Math.min(190,H-y-10),x=Math.min(wx-w/2,W-w-6);
+  if(h<96){                               // 橫向手機：下方放不下，改放最右邊
+    w=Math.min(112,W-wx-50*ms-12);x=W-w-6;y=66;h=Math.min(170,H-y-8);if(w<64||h<80)return}
+  const o=D.opp,line=y+h-26,top=y+20,mx=x+w/2;
+  C.save();rr(x,y,w,h,10,'#cfeadd');C.clip();
+  C.fillStyle='#fff6dd';C.beginPath();C.moveTo(mx-w*.2,top);C.lineTo(mx+w*.2,top);C.lineTo(mx+w*.46,y+h);C.lineTo(mx-w*.46,y+h);C.fill();
+  C.fillStyle='#e4513f';C.fillRect(mx-w*.45,line-2,w*.9,4);
+  const chipAt=(n,d,col)=>{const k=.55+.45*Math.min(1,d),cw=w*.72*k,ch=25*k,cy=top+(line-top)*d;rr(mx-cw/2,cy-ch/2,cw,ch,6,col,'#1f2a44',1.5);txt(`${n.a}×${n.b}`,mx,cy+1,16*k,'#1f2a44')};
+  for(let i=Math.min(G.notes.length,o.cur+4)-1;i>=o.cur;i--){const n=G.notes[i],p=1-(n.t-t)/G.lv.seen;if(p>=0)chipAt(n,Math.min(1.08,depth(p)),i==o.cur?'#ffc53d':'#fff')}
+  const age=now-D.evt.at,ln=G.notes[o.cur-1];
+  if(age<650&&ln){const bad=D.evt.j=='Miss';if(age<300)chipAt(ln,1,bad?'#ff9d8f':'#8fe0a8');txt(bad?'答錯':D.evt.j,mx,line-26,16,bad?'#b3301f':'#1c6b5a','center','#fff')}
+  C.fillStyle='#1f2a44';C.fillRect(x,y,w,18);
+  txt(NET.lost?'已離線':o.done?'已完成':o.combo>1?o.combo+' 連擊':'對手畫面',mx,y+10,12,'#fff');
+  C.restore();rr(x,y,w,h,10,null,'#1f2a44',2.5)}
+function drawVs(){
+  const D=G.duel,o=D.opp,tot=G.score+o.score,put=(id,name,sc,lead)=>{const e=$(id);e.children[0].textContent=name;e.children[1].textContent=sc;e.classList.toggle('lead',lead)};
+  put('vme','你',G.score,G.score>o.score);put('vop',NET.lost?'已離線':D.name,o.score,o.score>G.score);
+  $('tug').firstElementChild.style.transform=`scaleX(${tot?G.score/tot:.5})`}
 let prev=0;
 function frame(now){
   requestAnimationFrame(frame);
@@ -447,9 +477,9 @@ function frame(now){
     if(D){const tot=G.score+D.opp.score;G.harm=tot?D.opp.score/tot*100:50}  // 紅條 = 對手佔的比例
     mon(C,w,wx,my-(D?Math.sin(oh*Math.PI)*26:hop?Math.sin(hop*Math.PI)*12:0),ms,{b:pulse,sad:D&&now-D.sad<600});
     G.shown+=(Math.min(100,G.harm)-G.shown)*Math.min(1,dt*8);
-    const bw=88*ms;rr(wx-bw/2,my+14,bw,12,6,'#fff',null);rr(wx-bw/2,my+14,Math.max(12,bw*G.shown/100),12,6,'#e4513f',null);rr(wx-bw/2,my+14,bw,12,6,null,'#1f2a44',2.5);
-    txt(D?D.name:MONS[w].name,wx,my+42,Math.max(14,16*ms),'#fff','center','#1f2a44');
-    if(D)txt(NET.lost?'已離線':D.opp.score,wx,my+66,Math.max(16,18*ms),D.opp.score>G.score?'#ffc53d':'#fff','center','#1f2a44');
+    if(!D){const bw=88*ms;rr(wx-bw/2,my+14,bw,12,6,'#fff',null);rr(wx-bw/2,my+14,Math.max(12,bw*G.shown/100),12,6,'#e4513f',null);rr(wx-bw/2,my+14,bw,12,6,null,'#1f2a44',2.5);}
+    txt(D?D.name:MONS[w].name,wx,my+(D?20:42),Math.max(14,16*ms),'#fff','center','#1f2a44');
+    if(D)miniView(D,t,now,wx,my+36,ms);
     txt(D?'你':MONS[save.partner].name,side,my+20,Math.max(14,16*ms),'#fff','center','#1f2a44');
   }else mon(C,(save.partner+3)%6,W-side,my,ms,{b:pulse});
   if(!G||G.over)return;
@@ -471,17 +501,19 @@ function frame(now){
   fx=fx.filter(f=>f.l>0);C.globalAlpha=1;
   // 文字回饋
   const fs=Math.min(44,W*.085);
+  const short=g.top<140,hy=Math.max(84,g.top-22),by=short?hy:g.top-Math.min(62,H*.12); // 橫向手機：文字避開上方資訊列
+  const swap=G.sec>0&&G.notes[G.cur]&&G.notes[G.cur].sec==G.sec&&G.cur%G.lv.beats.length==0&&G.notes[G.cur].t-t>3*spb,ban=G.banner&&now-G.banner.at<1600;
   if(flash){
     const age=now-flash.at,eq=flash.sub&&flash.sub.includes('=');
     if(age<550){txt(flash.text,cx,g.line-fs*.95,fs,flash.col,'center','#fff');if(flash.sub&&!eq)txt(flash.sub,cx,g.line+fs*.75,fs*.5,'#1f2a44','center','#fff')}
-    if(eq&&age<1600&&G.combo<2)txt(flash.sub,cx,g.top-24,fs*.85,'#c03a2b','center','#fff');
+    if(eq&&age<1600&&G.combo<2)txt(flash.sub,cx,hy,fs*.85,'#c03a2b','center','#fff');
   }
-  if(G.combo>1)txt(`${G.combo} 連擊`,cx,g.top-20,Math.min(30,W*.06),'#1f2a44','center','#fff');
-  if(G.banner&&now-G.banner.at<1600)txt(G.banner.text,cx,g.top-Math.min(62,H*.12),Math.min(34,W*.065),'#d23f2d','center','#fff');
-  if(t<4*spb)txt('♪ '+G.song.name,cx,g.top-24,Math.min(34,W*.075),'#1f2a44','center','#fff');
-  if(t<LEAD*spb&&t>=4*spb)txt(8-Math.floor(beat),cx,g.top-20,44,'#1f2a44','center','#fff');
-  if(G.sec>0&&G.notes[G.cur]&&G.notes[G.cur].sec==G.sec&&G.cur%G.lv.beats.length==0&&G.notes[G.cur].t-t>3*spb&&!(G.banner&&now-G.banner.at<1600))
-    txt('換新答案！',cx,g.top-Math.min(62,H*.12),Math.min(30,W*.06),'#1c6b5a','center','#fff');
+  if(G.combo>1&&!(short&&(swap||ban)))txt(`${G.combo} 連擊`,cx,hy,Math.min(30,W*.06),'#1f2a44','center','#fff');
+  if(ban)txt(G.banner.text,cx,by,Math.min(34,W*.065),'#d23f2d','center','#fff');
+  if(t<4*spb)txt('♪ '+G.song.name,cx,hy,Math.min(34,W*.075),'#1f2a44','center','#fff');
+  if(t<LEAD*spb&&t>=4*spb)txt(8-Math.floor(beat),cx,hy,44,'#1f2a44','center','#fff');
+  if(swap&&!ban&&!(short&&G.combo<2&&flash&&now-flash.at<1600))
+    txt('換新答案！',cx,by,Math.min(30,W*.06),'#1c6b5a','center','#fff');
 }
 
 /* ---------- 選單與操作 ---------- */
@@ -517,7 +549,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!(G&&G.
 
 /* ---------- 雙人對戰（PeerJS 直接連線） ----------
    房主決定歌曲、速度、題庫和亂數種子；兩邊各自出題、播音樂、判定，只互傳分數。 */
-const VER=1, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const VER=2, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 let NET={};
 const num=(x,max=1e7)=>Number.isFinite(+x)?Math.max(0,Math.min(max,Math.round(+x))):0;
 const cleanName=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,8)||'對手';
@@ -582,10 +614,10 @@ function wire(n,c){
   if(n.host)setTimeout(()=>{if(NET==n&&n.conn==c&&!n.up){n.conn=null;c.close();dmsg('有人嘗試加入，但兩支裝置連不起來，網路可能擋住了直接連線。',true)}},20000)}
 function lostPeer(){
   NET.lost=true;clearInterval(NET.beat);
-  if(G&&G.duel){if(G.over)duelResult();return}      // 對戰中斷線：讓玩家把歌打完
+  if(G&&G.duel){drawVs();if(G.over)duelResult();return}      // 對戰中斷線：讓玩家把歌打完
   netClose();view('dchoose');dmsg('對手離開了。',true)}
 function beatNet(){
-  send({t:'ping',c:performance.now()});
+  send({t:'ping',c:performance.now()});sendScore();   // 定時補送，避免比分停住
   if(!$('lobby').hidden&&performance.now()-NET.seen>8000)dmsg('對手的訊號不穩定…',true);
   if(performance.now()-NET.seen>30000)lostPeer();
   if(NET.up&&!NET.path)findPath(NET)}
@@ -613,11 +645,13 @@ function onMsg(m){
   if(m.t=='s'){
     const D=G&&G.duel;if(!D||m.id!==D.seed)return;
     const miss=num(m.miss,999),sc=num(m.score);if(sc>D.opp.score)D.hop=now;if(miss>D.opp.miss)D.sad=now;
-    D.opp={score:sc,best:num(m.best,999),miss,perfect:num(m.perfect,999),done:!!m.done};
+    const cur=num(m.cur,G.notes.length);
+    if(cur>D.opp.cur)D.evt={at:now,j:['Perfect','Great','Good','Miss'].includes(m.j)?m.j:'Good'};
+    D.opp={score:sc,best:num(m.best,999),miss,perfect:num(m.perfect,999),combo:num(m.combo,999),cur,done:!!m.done};drawVs();
     if(G.over)duelResult()}
 }
-function begin(c){NET.ready=NET.oppReady=false;start({...c,name:NET.name,mon:NET.mon,opp:{score:0,best:0,miss:0,perfect:0,done:false},hop:-9,sad:-9})}
-function sendScore(){if(G&&G.duel)send({t:'s',id:G.duel.seed,score:G.score,best:G.best,miss:G.cnt.Miss,perfect:G.cnt.Perfect,done:!!G.duel.done})}
+function begin(c){NET.ready=NET.oppReady=false;start({...c,name:NET.name,mon:NET.mon,opp:{score:0,best:0,miss:0,perfect:0,combo:0,cur:0,done:false},evt:{at:-9e9,j:''},hop:-9,sad:-9})}
+function sendScore(){if(!G||!G.duel)return;drawVs();send({t:'s',id:G.duel.seed,score:G.score,best:G.best,miss:G.cnt.Miss,perfect:G.cnt.Perfect,combo:G.combo,cur:G.cur,j:G.last,done:!!G.duel.done})}
 function drawLobby(){
   const n=NET;if(!n.name||G&&!G.over)return;
   const draw=(id,k)=>{const c=$(id).getContext('2d');c.clearRect(0,0,260,200);mon(c,k,130,188,1.35)};
