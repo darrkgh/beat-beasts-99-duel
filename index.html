@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>音獸九九</title>
+<title>九九節奏大冒險</title>
 <style>
 :root{--ink:#1f2a44;--cream:#fff6dd;--coral:#e4513f;--sun:#ffc53d;--leaf:#2f7d6b;--mute:#5b6478}
 *{box-sizing:border-box;margin:0}
@@ -95,8 +95,8 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
 </div>
 
 <div class="screen" id="menu"><div class="card">
-  <div><h1>音獸九九</h1>
-  <p>題目跟著音樂走過來，碰到紅線的那一刻，點下正確答案。答對就能讓野生音獸加入你的樂團！</p></div>
+  <div><h1>九九節奏大冒險</h1>
+  <p>題目跟著音樂走過來，碰到紅線的那一刻，點下正確答案。答對就能讓冒險夥伴加入你的樂團！</p></div>
   <div><h3>練習哪幾個數的乘法？（可複選）</h3><div class="row" id="tables"></div></div>
   <div><h3>選一首歌（點一下試聽，再點一下停止）</h3><div class="songs" id="songs"></div></div>
   <div><h3>速度</h3><div class="row" id="levels"></div></div>
@@ -349,7 +349,7 @@ function finish(){
   $('rt').textContent=pct==100?'全部答對，太厲害了！':pct>=80?'演奏成功！':pct>=50?'越來越熟了！':'再練一次會更好！';
   $('rs').innerHTML=[['分數',G.score],['答對',`${ok} / ${N}`],['最高連擊',G.best],['Perfect',G.cnt.Perfect],['Great',G.cnt.Great],['Good',G.cnt.Good]]
     .map(([a,b])=>`<span>${a}<b>${b}</b></span>`).join('');
-  $('rjoin').innerHTML=G.joined.length?`<h3>這次一起演奏的音獸</h3><p>${G.joined.map(i=>MONS[i].name).join('、')}</p>`:'<p>這次沒有音獸加入，多答對幾題牠們就會來。</p>';
+  $('rjoin').innerHTML=G.joined.length?`<h3>這次一起演奏的冒險夥伴</h3><p>${G.joined.map(i=>MONS[i].name).join('、')}</p>`:'<p>這次沒有冒險夥伴加入，多答對幾題他們就會來。</p>';
   $('rfix').innerHTML=G.wrong.size?`<h3>這幾題再記一下</h3><div class="row">${[...G.wrong.values()].map(n=>`<span class="fix">${n.a} × ${n.b} = ${n.ans}</span>`).join('')}</div>`:'';
   $('rjoin').hidden=!!G.duel;$('again').textContent=G.duel?'再戰一場':'再玩一次';$('paused').hidden=true;
   if(G.duel){G.duel.done=true;sendScore();duelResult()}else{$('rduel').replaceChildren();$('rs').hidden=false}
@@ -362,7 +362,7 @@ function pause(){if(!G||G.over||G.paused)return;
 function resume(){if(G&&G.duel){$('paused').hidden=true;return}if(!G||!G.paused)return;ac.resume().then(()=>{G.paused=false});$('paused').hidden=true}
 function toMenu(){netClose();$('duel').hidden=true;clearInterval(timer);G=null;if(ac)ac.resume();$('menu').hidden=false;$('paused').hidden=$('result').hidden=$('hud').hidden=$('pads').hidden=true;drawMenu();resize()}
 
-/* ---------- 音獸造型（原創） ---------- */
+/* ---------- 冒險夥伴造型（原創） ---------- */
 function mon(c,id,x,y,s,o={}){
   const m=MONS[id],ink=o.sil||'#1f2a44',col=o.sil||m.col,wh=o.sil||'#fffaf0',b=o.b||0;
   c.save();c.translate(x,y);c.scale(s*(1+b*.05),s*(1-b*.07));c.lineWidth=3.5;c.strokeStyle=ink;c.lineJoin=c.lineCap='round';
@@ -466,7 +466,7 @@ function frame(now){
     for(let b=Math.ceil(beat);b<beat+G.lv.seen/G.spb;b++){const q=at(depth(1-(b*G.spb-t)/G.lv.seen));C.globalAlpha=b%4?.35:.9;C.beginPath();C.moveTo(cx-q.w/2,q.y);C.lineTo(cx+q.w/2,q.y);C.stroke()}
     C.globalAlpha=1;
   }
-  // 音獸
+  // 冒險夥伴
   const ms=Math.min(1.5,H/420,W/480), side=Math.max(48*ms+4,cx-g.near/2-Math.min(150,W*.12)), my=H*(W<620?.5:.66);
   const hop=G&&!calm?Math.max(0,1-(now-G.hop)/260):0, sad=G&&now-G.sad<600;
   mon(C,save.partner,side,my-Math.sin(hop*Math.PI)*26,ms,{b:pulse,sad});
