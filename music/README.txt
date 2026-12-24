@@ -9,6 +9,5 @@
   lost-utopia.mp3    127 BPM  第 14 小節起
   flying-temple.mp3  128 BPM  第 9 小節起
   ascend.mp3         130 BPM  第 14 小節起
-  the-lab.mp3        144 BPM  第 62 小節起
 
 檔案開頭 50 毫秒處有一個對位用的短脈衝，音樂從脈衝後 250 毫秒開始；遊戲只播音樂的部分。

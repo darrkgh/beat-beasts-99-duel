@@ -155,10 +155,11 @@ const KEYS=['S','D','F','J','K','L'];
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 /* ---------- 可調整的遊戲設定 ---------- */
+// bpm、key 只給即時合成的歌用；音檔歌曲速度固定
 const LEVELS=[
-  {name:'輕鬆',seen:4.3,win:.60, beats:[0,4,8,12,16,20,24]},
-  {name:'普通',seen:3.8,win:.46, beats:[0,4,8,10,12,16,18,20,24]},
-  {name:'挑戰',seen:3.2,win:.42,beats:[0,2,4,6,8,10,12,14,16,18,20,22,24]}
+  {name:'輕鬆',bpm:110,key:0,seen:4.3,win:.60, beats:[0,4,8,12,16,20,24]},
+  {name:'普通',bpm:124,key:2,seen:3.8,win:.46, beats:[0,4,8,10,12,16,18,20,24]},
+  {name:'挑戰',bpm:138,key:-3,seen:3.2,win:.42,beats:[0,2,4,6,8,10,12,14,16,18,20,22,24]}
 ];
 const PERFECT=.13, GREAT=.28;          // 判定範圍（秒）
 const SECTIONS=4, SEC_BEATS=32, LEAD=8; // 每段 32 拍，每段換一組答案
@@ -174,12 +175,14 @@ if(!SONGS_OK(save.song))save.song=0;
 const store=()=>{try{localStorage.setItem('onju99',JSON.stringify(save))}catch(e){}};
 
 /* ---------- 聲音：歌曲是音檔，拍點與答題音效由程式合成 ---------- */
-let ac,master,noise;
+let ac,master,noise,synth,duck;
 function initAudio(ctx){
   if(ac&&!ctx)return;
   ac=ctx||new (window.AudioContext||window.webkitAudioContext)();
   const comp=ac.createDynamicsCompressor(); comp.threshold.value=-14; comp.ratio.value=5; comp.connect(ac.destination);
   master=ac.createGain(); master.gain.value=.6; master.connect(comp);
+  duck=ac.createGain(); duck.connect(master);                 // 側鏈：大鼓一響，合成器就讓位
+  synth=ac.createBiquadFilter(); synth.type='lowpass'; synth.Q.value=1.5; synth.frequency.value=2000; synth.connect(duck);
   noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);
   const d=noise.getChannelData(0); for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
 }
@@ -187,24 +190,34 @@ function env(t,vol,dur,to=master){const g=ac.createGain();g.gain.setValueAtTime(
 function tone(midi,t,dur,vol,type='triangle',to=master,detune=0){
   const o=ac.createOscillator();o.type=type;o.frequency.value=440*2**((midi-69)/12);o.detune.value=detune;
   o.connect(env(t,vol,dur,to));o.start(t);o.stop(t+dur+.02)}
+function kick(t,spb,v=.85,dip=.3){
+  const o=ac.createOscillator();o.frequency.setValueAtTime(170,t);o.frequency.exponentialRampToValueAtTime(46,t+.09);
+  o.connect(env(t,v,.3));o.start(t);o.stop(t+.33);hiss(t,v*.14,.02,3000);
+  duck.gain.setValueAtTime(dip,t);duck.gain.linearRampToValueAtTime(1,t+spb*.7)}
 function hiss(t,vol,dur,freq,type='highpass'){const s=ac.createBufferSource(),f=ac.createBiquadFilter();s.buffer=noise;f.type=type;f.frequency.value=freq;s.connect(f);f.connect(env(t,vol,dur));s.start(t);s.stop(t+dur)}
 function clap(t,v=.4){hiss(t,v*.6,.03,1300,'bandpass');hiss(t+.014,v,.16,1500,'bandpass')}
+function saws(ch,t,dur,vol){for(const n of ch)for(const d of [-13,0,13])tone(n,t,dur,vol,'sawtooth',synth,d)}
 /* ---------- 曲目 ----------
-   全部是 Tricks & Traps 的 CC0 作品，出處與剪輯方式見 music/README.txt。
+   霓虹衝刺是原創、由程式即時合成（synth:true）；其餘是 Tricks & Traps 的 CC0 作品，出處與剪輯方式見 music/README.txt。
    每首都剪成「2 小節預備拍＋4 段各 8 小節」。速度固定，難度只改題目疏密。
    vol = 拉齊音量，key = 調性主音（C=0），minor = 小調，sid = 試算表裡的歌曲編號（0–4 是舊歌） */
 const SONGS=[
+  {name:'霓虹衝刺',style:'電子舞曲',synth:true,key:9,minor:true,sid:0,roll:true,dip:.3,kickV:.85,cut:[900,1800,700,5500,6500],
+   chords:[[45,48,52],[41,45,48],[38,41,45],[40,43,47],[45,48,52],[48,52,55],[41,45,48],[43,47,50]],
+   kick:'x...x...x...x...',clap:'....x.......x...',hat:'..x...x...x...x.',
+   bass:'..x...x...x...x.',bassW:'sawtooth',bassV:.6,sub:true,stab:'x..x..x...x..x..',stabW:'saws',stabV:.13,stabL:2.4,
+   hook:['0.2..1.3..2.1.0.','2..3.2.1..0.12..'],lead:['square','sawtooth'],leadV:.2,arp:'square',arpV:.04},
   {name:'Glory Days',   style:'DJ 舞曲・慢',file:'music/glory-days.mp3',   bpm:92, vol:.41,key:2,minor:false,sid:5},
   {name:'Starting Over',style:'DJ 舞曲・中',file:'music/starting-over.mp3',bpm:124,vol:.33,key:9,minor:true, sid:6},
   {name:'Lost Utopia',  style:'DJ 舞曲・中',file:'music/lost-utopia.mp3',  bpm:127,vol:.32,key:5,minor:false,sid:7},
   {name:'Flying Temple',style:'DJ 舞曲・中',file:'music/flying-temple.mp3',bpm:128,vol:.32,key:4,minor:true, sid:8},
   {name:'Ascend',       style:'DJ 舞曲・中',file:'music/ascend.mp3',       bpm:130,vol:.33,key:0,minor:false,sid:9},
-  {name:'The Lab',      style:'DJ 舞曲・快',file:'music/the-lab.mp3',      bpm:144,vol:.37,key:2,minor:true, sid:10}
 ];
 /* 選到才下載：下載解碼一次，之後從指定的時間點播放 */
+const ready=s=>s.synth||!!s.buf;
 let track=null;
 function loadTrack(song){
-  if(song.buf)return Promise.resolve();
+  if(ready(song))return Promise.resolve();
   return song.loading||(song.loading=(async()=>{
     try{
       const res=await fetch(song.file);if(!res.ok)throw 0;
@@ -217,25 +230,57 @@ function stopTrack(fade=.03){
   if(!track)return;const {src,g}=track,t=ac.currentTime;track=null;
   g.gain.cancelScheduledValues(t);g.gain.setTargetAtTime(0,t,fade/3);src.stop(t+fade*2)}
 function playTrack(song,t0,from=0){       // t0 = 歌曲第 from 秒該出現的時刻；已經過了就從中間接上
-  stopTrack();if(!song.buf)return loadTrack(song).then(()=>{if(G&&!G.over&&G.song==song)playTrack(song,G.t0)},()=>{});
+  stopTrack();if(song.synth)return;if(!song.buf)return loadTrack(song).then(()=>{if(G&&!G.over&&G.song==song)playTrack(song,G.t0)},()=>{});
   const t=Math.max(t0,ac.currentTime+.02),at=song.zero+from+t-t0;if(at>=song.buf.duration)return;
   const src=ac.createBufferSource(),g=ac.createGain();src.buffer=song.buf;g.gain.value=song.vol;
   src.connect(g);g.connect(ac.destination);src.start(t,at);track={src,g}}
 const LV=(i,song)=>{                    // 依歌曲速度換算判定，避免前後題重疊
-  const l=LEVELS[i],bpm=song.bpm,spb=60/bpm,gap=Math.min(...l.beats.slice(1).map((b,j)=>b-l.beats[j]));
-  return {...l,bpm,seen:Math.min(l.seen,7.8*spb),win:Math.min(l.win,gap*spb*.48)}};
+  const l=LEVELS[i],bpm=song.synth?l.bpm:song.bpm,spb=60/bpm,gap=Math.min(...l.beats.slice(1).map((b,j)=>b-l.beats[j]));
+  return {...l,bpm,tune:song.key+(song.synth?l.key:0),seen:Math.min(l.seen,7.8*spb),win:Math.min(l.win,gap*spb*.48)}};
+function playStep(step,t,g){            // step = 十六分音符
+  const S=g.song,spb=g.spb,q=spb/4,k=g.lv.key,s=step-LEAD*4,hit=(p,e)=>p[e]=='x';
+  if(s<0){                               // 預備拍
+    if(step%4==0)tone(step%16==0?88:81,t,.08,.22,S.roll?'square':'triangle');
+    if(step>=16&&S.roll)hiss(t,.03+.008*(step-16),q*1.1,600+(step-16)*300,'bandpass');
+    return }
+  const sec=Math.floor(s/128),i=s%128,bar=Math.floor(i/16),e=i%16,ch=S.chords[bar],drop=sec>=2,x=i/128;
+  const roll=S.roll&&sec==1&&bar>=6;
+  synth.frequency.setValueAtTime(sec==0?S.cut[0]+(S.cut[1]-S.cut[0])*x:sec==1?S.cut[2]+(S.cut[3]-S.cut[2])*x*x:S.cut[4],t);
+  if(hit(S.kick,e)&&!(roll&&bar==7))kick(t,spb,S.kickV,S.dip);
+  if(hit(S.clap,e)&&!roll)clap(t,(drop?.45:.3)*(S.roll?1:.6));
+  if(hit(S.hat,e))hiss(t,(drop?.15:.1)*(e%4==2?1:.55)*(S.roll?1:.6),.07,8000);
+  if(roll){                              // Drop 前的小鼓連打與漸升音
+    const r=(bar-6)*16+e; if(bar==7||e%2==0)clap(t,.12+r*.008);
+    hiss(t,.03+r*.004,q*1.1,500+r*170,'bandpass'); }
+  if(drop&&i==0&&S.roll)hiss(t,.32,.95,4000);
+  const root=(ch[0]>43?ch[0]-12:ch[0])+k;
+  if(!roll&&hit(S.bass,e))tone(root,t,q*1.9,S.bassV*(drop?1:.55),S.bassW,S.bassW=='triangle'?duck:synth);
+  if(!roll&&S.sub&&e%4)tone(root,t,q*1.1,drop?.4:.2,'sine',duck);
+  if(drop||!S.roll?hit(S.stab,e):sec==1&&e%4==0){
+    const c=ch.map(n=>n+12+k),v=S.stabV*(drop?1:.55),len=q*(drop||!S.roll?S.stabL:3.6);
+    if(S.stabW=='saws')saws(c,t,len,v*3/c.length);else for(const n of c)tone(n,t,len,v,S.stabW,synth); }
+  const h=S.hook[bar%2][e];
+  if(h!='.'){const n=(h=='3'?ch[0]+12:ch[+h])+24+k,v=S.leadV*(drop?1:.62);
+    tone(n,t,q*2,v,S.lead[0],synth);
+    if(drop&&S.lead[1])tone(n,t,q*2,v*.8,S.lead[1],synth,9);
+    tone(n,t+q*3,q*1.5,v*.18,'triangle',duck); }  // 回音
+  if((sec==3||S.arpFast&&sec)&&(S.arpFast||e%2==0))tone(ch[[0,1,2,1][(S.arpFast?e:e/2)%4]]+(S.arpFast?24:36)+k,t,q*.9,S.arpV,S.arp,duck);
+}
 function countIn(beat,t,song){           // 預備拍的提示音
   tone((beat%4?72:84)+song.key,t,.08,.22,'square')}
 
 /* 選單試聽：播放第三段的 8 小節 */
 let demo=null;
-function stopDemo(){if(!demo)return;clearInterval(demo.timer);demo=null;stopTrack()}
+function stopDemo(){if(!demo)return;clearInterval(demo.timer);const syn=demo.synth;demo=null;stopTrack();
+  if(syn){const t=ac.currentTime;master.gain.cancelScheduledValues(t);master.gain.setTargetAtTime(0,t,.02);master.gain.setValueAtTime(.6,t+.3)}}
 function playDemo(){
   stopDemo();initAudio();ac.resume();
-  const song=SONGS[save.song],spb=60/song.bpm,d=demo={};
-  loadTrack(song).then(()=>{if(demo!=d)return;const t0=d.t0=ac.currentTime+.1;playTrack(song,t0,(LEAD+64)*spb);drawMenu()},
+  const song=SONGS[save.song],lv=LV(save.level,song),spb=60/lv.bpm,d=demo={song,lv,spb,n:0,synth:song.synth};
+  loadTrack(song).then(()=>{if(demo!=d)return;const t0=d.t0=ac.currentTime+(song.synth?.35:.1);playTrack(song,t0,(LEAD+64)*spb);drawMenu()},
     ()=>{if(demo!=d)return;demo=null;drawMenu();loadFail()});
-  d.timer=setInterval(()=>{if(d.t0&&ac.currentTime>d.t0+32*spb){stopDemo();drawMenu()}},50)}
+  d.timer=setInterval(()=>{
+    while(d.synth&&d.t0&&d.n<128){const t=d.t0+d.n*spb/4;if(t>ac.currentTime+.15)break;playStep((LEAD+64)*4+d.n++,Math.max(t,ac.currentTime),d)}
+    if(d.t0&&ac.currentTime>d.t0+32*spb){stopDemo();drawMenu()}},50)}
 function loadFail(){$('songmsg').textContent=location.protocol=='file:'?'請從網址開啟遊戲，直接點開檔案無法播放歌曲。':'歌曲沒有載入，請檢查網路後再點一次。'}
 
 /* ---------- 出題 ---------- */
@@ -261,7 +306,7 @@ const songTime=()=>ac.currentTime-G.t0-(ac.outputLatency||ac.baseLatency||0)-sav
 function start(D){                      // D = 對戰設定，單人時沒有
   stopDemo(); initAudio(); ac.resume();
   const cfg=D||save, song=SONGS[cfg.song];
-  if(!song.buf&&!D){           // 對戰在按下準備時就已載入
+  if(!ready(song)&&!D){           // 對戰在按下準備時就已載入
     if(starting)return;starting=true;const b=[$('start'),$('again')],old=b.map(x=>x.textContent);b.forEach(x=>x.textContent='載入歌曲中…');
     loadTrack(song).then(()=>true,()=>false).then(ok=>{starting=false;b.forEach((x,i)=>x.textContent=old[i]);
       if($('menu').hidden&&$('result').hidden)return;
@@ -292,7 +337,8 @@ function tick(){
     const off=(performance.now()-G.duel.at)/1000-(ac.currentTime-G.t0);
     if(Math.abs(off)>.12){G.t0-=off;playTrack(G.song,G.t0)}
   }
-  while(G.step<LEAD){const t=G.t0+G.step*G.spb; if(t>ac.currentTime+.15)break; if(t<ac.currentTime-.25){G.step++;continue} countIn(G.step++,Math.max(t,ac.currentTime),G.song)}
+  while(G.song.synth){const t=G.t0+G.step*G.spb/4; if(t>ac.currentTime+.15)break; if(t<ac.currentTime-.25){G.step++;continue} playStep(G.step++,Math.max(t,ac.currentTime),G)}
+  while(!G.song.synth&&G.step<LEAD){const t=G.t0+G.step*G.spb; if(t>ac.currentTime+.15)break; if(t<ac.currentTime-.25){G.step++;continue} countIn(G.step++,Math.max(t,ac.currentTime),G.song)}
 }
 function setBoard(s){
   G.sec=s;[...$('pads').children].forEach((p,i)=>{p.firstChild.textContent=G.boards[s][i];p.className='pad'});
@@ -326,7 +372,7 @@ function press(i){
     const w=G.wild[G.wi++];G.joined.push(w);G.harm=G.wi<G.wild.length?G.harm-100:100;G.shown=0;G.arrive=performance.now();
     if(!save.band.includes(w)){save.band.push(w);store()}
     G.banner={text:MONS[w].name+' 加入樂團！',at:performance.now()};
-    [0,G.song.minor?3:4,7,12].forEach((k,x)=>tone(72+G.song.key+k,t+x*.08,.35,.2));
+    [0,G.song.minor?3:4,7,12].forEach((k,x)=>tone(72+G.lv.tune+k,t+x*.08,.35,.2));
   }
   advance();sendScore();
 }
@@ -514,11 +560,11 @@ function drawMenu(){
     const s=new Set(save.tables);s.has(n)?s.size>1&&s.delete(n):s.add(n);save.tables=[...s].sort();store();drawMenu()})),
     chip('全部',all,()=>{save.tables=all?[2]:[1,2,3,4,5,6,7,8,9];store();drawMenu()}));
   $('ranknote').hidden=!sheetOK;$('ranknote').textContent=all?'目前的選擇可以列入單人排行榜。':'選「全部」才能列入單人排行榜。';
-  $('levels').replaceChildren(...LEVELS.map((l,i)=>chip(l.name,save.level==i,()=>{save.level=i;store();drawMenu()})));
+  $('levels').replaceChildren(...LEVELS.map((l,i)=>chip(l.name,save.level==i,()=>{save.level=i;store();if(demo&&demo.synth)playDemo();drawMenu()})));
   $('songs').replaceChildren(...SONGS.map((m,i)=>{
     const on=save.song==i,b=chip('',on,()=>{if(on&&demo)stopDemo();else{save.song=i;store();playDemo()}drawMenu()});
     b.classList.add('song');
-    b.innerHTML=`<b>${m.name}</b><small>${m.style}</small><small>${on&&demo?(demo.t0?'♪ 試聽中':'載入中…'):m.bpm+' BPM'}</small>`;return b}));
+    b.innerHTML=`<b>${m.name}</b><small>${m.style}</small><small>${on&&demo?(demo.t0?'♪ 試聽中':'載入中…'):LV(save.level,m).bpm+' BPM'}</small>`;return b}));
   $('band').replaceChildren(...MONS.map((m,i)=>{
     const has=save.band.includes(i),b=document.createElement('button'),c=document.createElement('canvas');b.className='mon';b.disabled=!has;
     b.setAttribute('aria-pressed',save.partner==i);c.width=200;c.height=152;c.style.objectFit='contain';
@@ -539,7 +585,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!(G&&G.
 
 /* ---------- 雙人對戰（PeerJS 直接連線） ----------
    房主決定歌曲、速度、題庫和亂數種子；兩邊各自出題、播音樂、判定，只互傳分數。 */
-const VER=4, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const VER=5, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 let NET={};
 const num=(x,max=1e7)=>Number.isFinite(+x)?Math.max(0,Math.min(max,Math.round(+x))):0;
 const cleanName=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,8)||'對手';
@@ -656,7 +702,7 @@ function drawLobby(){
 async function readyClick(){
   initAudio();ac.resume();
   const n=NET,pick=n.host?save.song:n.cfg&&n.cfg.song,S=SONGS[pick];
-  if(S&&!S.buf){
+  if(S&&!ready(S)){
     $('ready').disabled=true;$('ready').textContent='載入歌曲中…';let ok=true;
     try{await loadTrack(S)}catch(e){ok=false}
     if(NET!=n)return;drawLobby();
