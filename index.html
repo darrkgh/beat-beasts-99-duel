@@ -118,7 +118,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
 <div class="screen" id="help" hidden><div class="card">
   <h2>玩法說明</h2>
   <div class="how" id="how"></div>
-  <p><b>收集夥伴</b>：每局會遇見一隻，腳下的默契值集滿 100% 就加入。答得越準加越多，答錯會扣。★★ 要選普通以上，★★★ 只在挑戰出現。</p>
+  <p><b>收集夥伴</b>：每局會遇見一隻，腳下的默契值集滿 100% 就加入。默契值會留到下一局，最少要玩兩局。答得越準加越多，答錯會扣掉這局累積的。★★ 要選普通以上，★★★ 只在挑戰出現。</p>
   <p>電腦也可以用鍵盤 S、D、F、J、K、L 作答。</p>
   <button class="go" id="helpok">知道了</button>
 </div></div>
@@ -188,16 +188,19 @@ const MONS=[
   {name:'呼嚕號',col:'#3fa9b5',tier:1},{name:'鍵毛蟲',col:'#f3ead2',tier:2},{name:'沙沙',col:'#7dbb5b',tier:1},
   {name:'鈸鈸',col:'#f08fb0',tier:1},{name:'提提',col:'#cf6f45',tier:2},{name:'風風',col:'#e2645c',tier:2},
   {name:'唱盤喵',col:'#6f9be6',tier:3},{name:'管風龍',col:'#4fb286',tier:3},{name:'麥克王',col:'#dfe6f2',tier:3}];
-// 默契值：每題加減的點數，集滿「題數 × NEED」新夥伴才加入（依星級）
-const BOND={Perfect:1,Great:.85,Good:.6,Miss:-1.5}, NEED=[0,.7,.83,.9];
+// 默契值：每題加減的點數；一局的上限是 100 ÷ NEED × PACE（%），沒集滿會留到下一局（save.bond）
+// PACE 越小越難收集：.5 = 全部 Perfect 也至少要兩局
+const BOND={Perfect:1,Great:.85,Good:.6,Miss:-1.5}, NEED=[0,.7,.83,.9], PACE=.5;
 const stars=i=>'★'.repeat(MONS[i].tier);
 
 /* ---------- 存檔 ---------- */
 const SONGS_OK=i=>Number.isInteger(i)&&i>=0&&i<10;
-let save={tables:[2,3,4,5],level:0,offset:0,band:[0],partner:0,song:0};
+let save={tables:[2,3,4,5],level:0,offset:0,band:[0],partner:0,song:0,bond:{}};
 try{save={...save,...JSON.parse(localStorage.getItem('onju99')||'{}')}}catch(e){}
 if(!SONGS_OK(save.song))save.song=0;
 save.band=[...new Set([0,...save.band])].filter(i=>MONS[i]);if(!save.band.includes(save.partner))save.partner=0;
+if(!save.bond||typeof save.bond!='object')save.bond={};
+const bondOf=i=>Math.max(0,Math.min(99,+save.bond[i]||0));
 const store=()=>{try{localStorage.setItem('onju99',JSON.stringify(save))}catch(e){}};
 
 /* ---------- 聲音：歌曲是音檔，拍點與答題音效由程式合成 ---------- */
@@ -360,11 +363,12 @@ function start(D){                      // D = 對戰設定，單人時沒有
   }
   rnd=Math.random;
   // 每局只遇見一隻：先挑這個速度能遇到的最高星級；都收集過了就請老朋友來合奏
-  const left=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)&&MONS[i].tier<=cfg.level+1)).sort((x,y)=>MONS[y].tier-MONS[x].tier);
+  const left=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)&&MONS[i].tier<=cfg.level+1)).sort((x,y)=>MONS[y].tier-MONS[x].tier||bondOf(y)-bondOf(x));   // 同星級先遇見默契值最高的，才集得滿
   const old=shuffle(save.band.filter(i=>MONS[i]&&i!=save.partner)), guest=left.length?left[0]:old.length?old[0]:save.partner;
+  const base=left.length?bondOf(guest):0;
   G={song,lv,spb,notes,boards,t0:ac.currentTime+.35,step:0,cur:0,sec:-1,score:0,bonus:0,combo:0,best:0,
-     cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[guest],fresh:left.length>0,wi:0,harm:0,shown:0,joined:[],
-     gain:100/(notes.length*NEED[MONS[guest].tier]),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
+     cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[guest],fresh:left.length>0,base,wi:0,harm:base,shown:base,joined:[],
+     gain:100/(notes.length*NEED[MONS[guest].tier])*(left.length?PACE:1),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
   if(D){G.wild=[D.mon];G.gain=0;G.t0=ac.currentTime+(D.at-performance.now())/1000}
   $('pause').textContent=D?'離開':'暫停';$('vsb').hidden=!D;$('hud').classList.toggle('vsmode',!!D);if(D)drawVs();$('duel').hidden=true;
   fx=[];flash=null;$('score').textContent=0;
@@ -390,7 +394,7 @@ function say(text,col,sub){flash={text,col,sub,at:performance.now()}}
 function advance(){G.cur++}
 function unpick(){for(const p of $('pads').children)p.classList.remove('pick')}
 function fail(n,label){
-  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;if(!G.wi)G.harm=Math.max(0,G.harm+G.gain*BOND.Miss);G.last='Miss';G.sad=performance.now();
+  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;if(!G.wi)G.harm=Math.max(G.base,G.harm+G.gain*BOND.Miss);G.last='Miss';G.sad=performance.now();
   G.wrong.set(n.a+'×'+n.b,n);say(label,'#c03a2b',`${n.a} × ${n.b} = ${n.ans}`);
   unpick();
   if(n.sec==G.sec)for(const x of n.kind=='P'?[n.a,n.b]:[n.ans])padFx(G.boards[n.sec].indexOf(x),'tip');
@@ -418,10 +422,10 @@ function press(i,auto){                  // auto = 用輔助功能點按，沒�
   clap(t,.5);tone(100,t,.06,.16,'sine');  // 用拍手聲，不會和旋律打架
   say(j,{Perfect:'#d23f2d',Great:'#1c6b5a',Good:'#1f2a44'}[j],j=='Perfect'?'':d<0?'再晚一點點':'再早一點點');
   G.hop=performance.now();burst(j=='Perfect'?16:8);
-  G.harm+=G.gain*BOND[j];
+  if(!G.wi)G.harm+=G.gain*BOND[j];
   if(G.harm>=100&&G.wi<G.wild.length){
     const w=G.wild[G.wi++];G.joined.push(w);G.harm=100;G.arrive=performance.now();
-    if(!save.band.includes(w)){save.band.push(w);store()}
+    if(!save.band.includes(w)){save.band.push(w);delete save.bond[w];store()}
     G.banner={text:MONS[w].name+(G.fresh?' 加入樂團！':' 來合奏！'),at:performance.now()};
     [0,G.song.minor?3:4,7,12].forEach((k,x)=>tone(72+G.lv.tune+k,t+x*.08,.35,.2));
   }
@@ -458,9 +462,10 @@ function finish(){
   $('rt').textContent=pct==100?'全部答對，太厲害了！':pct>=80?'演奏成功！':pct>=50?'越來越熟了！':'再練一次會更好！';
   $('rs').innerHTML=[['分數',G.score],['答對',`${ok} / ${N}`],['最高連擊',G.best],['長條加分',G.bonus],['Perfect',G.cnt.Perfect],['Great',G.cnt.Great],['Good',G.cnt.Good]]
     .map(([a,b])=>`<span>${a}<b>${b}</b></span>`).join('');
-  const w=G.wild[0],more=save.band.length<MONS.length&&!MONS.some((m,i)=>!save.band.includes(i)&&m.tier<=save.level+1);
+  const w=G.wild[0],more=save.band.length<MONS.length&&!MONS.some((m,i)=>!save.band.includes(i)&&m.tier<=save.level+1),now=Math.min(99,Math.floor(G.harm));
+  if(!G.duel&&G.fresh&&!G.joined.length){save.bond[w]=Math.min(99,G.harm);store()}
   $('rjoin').innerHTML=(G.joined.length?G.fresh?`<h3>新夥伴加入：${stars(w)} ${MONS[w].name}</h3><p>已收集 ${save.band.length}／${MONS.length} 隻，可以在主畫面換牠出場。</p>`:`<p>${MONS[w].name}來和你合奏了！</p>`
-    :`<h3>${stars(w)} ${MONS[w].name}的默契值：${Math.min(99,Math.floor(G.harm))}%</h3><p>集滿 100% 牠才會${G.fresh?'加入樂團':'來合奏'}。答得越準加越多，答錯會扣。</p>`)
+    :G.fresh?`<h3>${stars(w)} ${MONS[w].name}的默契值：${Math.floor(G.base)}% → ${now}%</h3><p>默契值會保留，下一局繼續累積，集滿 100% 牠就會加入樂團。</p>`:`<p>${MONS[w].name}這次沒有來合奏，再答得準一點就會來。</p>`)
     +(more?'<p>這個速度的夥伴都遇見了，挑戰更快的速度會遇到新夥伴！</p>':'');
   $('rfix').innerHTML=G.wrong.size?`<h3>這幾題再記一下</h3><div class="row">${[...G.wrong.values()].map(n=>`<span class="fix">${n.a} × ${n.b} = ${n.ans}</span>`).join('')}</div>`:'';
   $('rjoin').hidden=!!G.duel;$('again').textContent=G.duel?'再戰一場':'再玩一次';$('paused').hidden=true;
@@ -699,7 +704,7 @@ function drawMenu(){
   $('band').replaceChildren(...MONS.map((m,i)=>{
     const has=save.band.includes(i),b=document.createElement('button'),c=document.createElement('canvas');b.className='mon';b.disabled=!has;
     b.setAttribute('aria-pressed',save.partner==i);c.width=200;c.height=152;c.style.objectFit='contain';
-    mon(c.getContext('2d'),i,100,142,1.02,has?{}:{sil:'#cfc4a5'});const z=document.createElement('small');z.textContent=stars(i);z.className='star';b.append(c,has?m.name:['','還沒遇見','普通以上','挑戰限定'][m.tier],z);
+    mon(c.getContext('2d'),i,100,142,1.02,has?{}:{sil:'#cfc4a5'});const z=document.createElement('small');z.textContent=stars(i);z.className='star';b.append(c,has?m.name:bondOf(i)>=1?`默契 ${Math.floor(bondOf(i))}%`:['','還沒遇見','普通以上','挑戰限定'][m.tier],z);
     b.onclick=()=>{save.partner=i;store();drawMenu()};return b}));
   $('offset').value=save.offset;$('offv').textContent=save.offset+' 毫秒';
   if(at&&$(at[0]).children[at[1]])$(at[0]).children[at[1]].focus({preventScroll:true});
