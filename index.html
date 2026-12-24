@@ -75,6 +75,7 @@ th,td{padding:7px 8px;text-align:center;border-bottom:1px solid #e5d8b3;overflow
 td:first-child,th:first-child{text-align:left}
 .band{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
 .mon{background:#fff;border:2px solid #d9cba2;border-radius:12px;padding:6px 2px 8px;font-size:14px;font-weight:700}
+.mon .star{display:block;color:#a8660a;font-size:12px;line-height:1.3}
 .mon canvas{position:static;width:100%;height:76px}
 .mon[aria-pressed=true]{border-color:var(--coral);background:#ffe9d8}
 .mon:disabled{color:var(--mute);cursor:default}
@@ -107,7 +108,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
   <div><h3>練習哪幾個數的乘法？（可複選）</h3><div class="row" id="tables"></div><p id="ranknote" hidden></p></div>
   <div><h3>選一首歌（點一下試聽，再點一下停止）</h3><div class="songs" id="songs"></div><p id="songmsg" role="status" class="msg bad"></p></div>
   <div><h3>速度</h3><div class="row" id="levels"></div></div>
-  <div><h3>我的樂團（點選出場夥伴）</h3><div class="band" id="band"></div></div>
+  <div><h3>我的樂團 <span id="bandn"></span>（點選出場夥伴）</h3><div class="band" id="band"></div></div>
   <label>聲音和畫面對不上時調整：<input type="range" id="offset" min="-200" max="200" step="10"><span id="offv"></span></label>
   <div id="go"><button class="go" id="start">開始演奏</button><button class="go duelgo" id="duelbtn">雙人對戰</button></div>
   <button class="plain" id="boardbtn" hidden>單人成績排行榜</button>
@@ -117,6 +118,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--coral)}
 <div class="screen" id="help" hidden><div class="card">
   <h2>玩法說明</h2>
   <div class="how" id="how"></div>
+  <p><b>收集夥伴</b>：每局會遇見一隻，腳下的默契值集滿 100% 就加入。答得越準加越多，答錯會扣。★★ 要選普通以上，★★★ 只在挑戰出現。</p>
   <p>電腦也可以用鍵盤 S、D、F、J、K、L 作答。</p>
   <button class="go" id="helpok">知道了</button>
 </div></div>
@@ -180,15 +182,22 @@ for(const l of LEVELS)l.plan=l.plan.map(p=>p.split(' ').map(x=>{const m=/^(\d+)(
 const TICK=50, CLEAR=200, LET_GO=.28;  // 長條每半拍可加 50 分，完成再加 200；放開的容許誤差（秒）
 const PERFECT=.13, GREAT=.28;          // 判定範圍（秒）
 const SECTIONS=4, SEC_BEATS=32, LEAD=8; // 每段 32 拍，每段換一組答案
+// tier = 星級：1 任何速度、2 普通以上、3 只在挑戰出現。順序不能動，存檔記的是編號
 const MONS=[
-  {name:'咚咚',col:'#ef7c5a'},{name:'鈴搖',col:'#f4bd45'},{name:'弦角',col:'#9b83d6'},
-  {name:'呼嚕號',col:'#3fa9b5'},{name:'鍵毛蟲',col:'#f3ead2'},{name:'沙沙',col:'#7dbb5b'}];
+  {name:'咚咚',col:'#ef7c5a',tier:1},{name:'鈴搖',col:'#f4bd45',tier:1},{name:'弦角',col:'#9b83d6',tier:2},
+  {name:'呼嚕號',col:'#3fa9b5',tier:1},{name:'鍵毛蟲',col:'#f3ead2',tier:2},{name:'沙沙',col:'#7dbb5b',tier:1},
+  {name:'鈸鈸',col:'#f08fb0',tier:1},{name:'提提',col:'#cf6f45',tier:2},{name:'風風',col:'#e2645c',tier:2},
+  {name:'唱盤喵',col:'#6f9be6',tier:3},{name:'管風龍',col:'#4fb286',tier:3},{name:'麥克王',col:'#dfe6f2',tier:3}];
+// 默契值：每題加減的點數，集滿「題數 × NEED」新夥伴才加入（依星級）
+const BOND={Perfect:1,Great:.85,Good:.6,Miss:-1.5}, NEED=[0,.7,.83,.9];
+const stars=i=>'★'.repeat(MONS[i].tier);
 
 /* ---------- 存檔 ---------- */
 const SONGS_OK=i=>Number.isInteger(i)&&i>=0&&i<6;
 let save={tables:[2,3,4,5],level:0,offset:0,band:[0],partner:0,song:0};
 try{save={...save,...JSON.parse(localStorage.getItem('onju99')||'{}')}}catch(e){}
 if(!SONGS_OK(save.song))save.song=0;
+save.band=[...new Set([0,...save.band])].filter(i=>MONS[i]);if(!save.band.includes(save.partner))save.partner=0;
 const store=()=>{try{localStorage.setItem('onju99',JSON.stringify(save))}catch(e){}};
 
 /* ---------- 聲音：歌曲是音檔，拍點與答題音效由程式合成 ---------- */
@@ -346,11 +355,12 @@ function start(D){                      // D = 對戰設定，單人時沒有
     m.qs.forEach((q,i)=>{const x=lv.plan[s][i];notes.push({...q,sec:s,first:!i,kind:x.kind,len:x.len*spb,max:x.len*2,prog:0,t:(LEAD+s*SEC_BEATS+x.b)*spb,state:0})});
   }
   rnd=Math.random;
-  const fresh=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)));
-  const old=shuffle(MONS.map((_,i)=>i).filter(i=>save.band.includes(i)&&i!=save.partner));
+  // 每局只遇見一隻：先挑這個速度能遇到的最高星級；都收集過了就請老朋友來合奏
+  const left=shuffle(MONS.map((_,i)=>i).filter(i=>!save.band.includes(i)&&MONS[i].tier<=cfg.level+1)).sort((x,y)=>MONS[y].tier-MONS[x].tier);
+  const old=shuffle(save.band.filter(i=>MONS[i]&&i!=save.partner)), guest=left.length?left[0]:old.length?old[0]:save.partner;
   G={song,lv,spb,notes,boards,t0:ac.currentTime+.35,step:0,cur:0,sec:-1,score:0,bonus:0,combo:0,best:0,
-     cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[...fresh,...old].slice(0,3),wi:0,harm:0,shown:0,joined:[],
-     gain:100/(notes.length/3*.85),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
+     cnt:{Perfect:0,Great:0,Good:0,Miss:0},wrong:new Map(),wild:[guest],fresh:left.length>0,wi:0,harm:0,shown:0,joined:[],
+     gain:100/(notes.length*NEED[MONS[guest].tier]),hop:-9,sad:-9,arrive:0,paused:false,duel:D||null};
   if(D){G.wild=[D.mon];G.gain=0;G.t0=ac.currentTime+(D.at-performance.now())/1000}
   $('pause').textContent=D?'離開':'暫停';$('vsb').hidden=!D;$('hud').classList.toggle('vsmode',!!D);if(D)drawVs();$('duel').hidden=true;
   fx=[];flash=null;$('score').textContent=0;
@@ -376,7 +386,7 @@ function say(text,col,sub){flash={text,col,sub,at:performance.now()}}
 function advance(){G.cur++}
 function unpick(){for(const p of $('pads').children)p.classList.remove('pick')}
 function fail(n,label){
-  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;G.last='Miss';G.sad=performance.now();
+  n.state=2;n.end=performance.now();G.combo=0;G.cnt.Miss++;if(!G.wi)G.harm=Math.max(0,G.harm+G.gain*BOND.Miss);G.last='Miss';G.sad=performance.now();
   G.wrong.set(n.a+'×'+n.b,n);say(label,'#c03a2b',`${n.a} × ${n.b} = ${n.ans}`);
   unpick();
   if(n.sec==G.sec)for(const x of n.kind=='P'?[n.a,n.b]:[n.ans])padFx(G.boards[n.sec].indexOf(x),'tip');
@@ -404,11 +414,11 @@ function press(i,auto){                  // auto = 用輔助功能點按，沒�
   clap(t,.5);tone(100,t,.06,.16,'sine');  // 用拍手聲，不會和旋律打架
   say(j,{Perfect:'#d23f2d',Great:'#1c6b5a',Good:'#1f2a44'}[j],j=='Perfect'?'':d<0?'再晚一點點':'再早一點點');
   G.hop=performance.now();burst(j=='Perfect'?16:8);
-  G.harm+=G.gain*({Perfect:1.1,Great:1,Good:.8})[j];
+  G.harm+=G.gain*BOND[j];
   if(G.harm>=100&&G.wi<G.wild.length){
-    const w=G.wild[G.wi++];G.joined.push(w);G.harm=G.wi<G.wild.length?G.harm-100:100;G.shown=0;G.arrive=performance.now();
+    const w=G.wild[G.wi++];G.joined.push(w);G.harm=100;G.arrive=performance.now();
     if(!save.band.includes(w)){save.band.push(w);store()}
-    G.banner={text:MONS[w].name+' 加入樂團！',at:performance.now()};
+    G.banner={text:MONS[w].name+(G.fresh?' 加入樂團！':' 來合奏！'),at:performance.now()};
     [0,G.song.minor?3:4,7,12].forEach((k,x)=>tone(72+G.lv.tune+k,t+x*.08,.35,.2));
   }
   if(n.kind=='H'){n.auto=!!auto;$('pads').children[i].classList.add('hold')}
@@ -444,7 +454,10 @@ function finish(){
   $('rt').textContent=pct==100?'全部答對，太厲害了！':pct>=80?'演奏成功！':pct>=50?'越來越熟了！':'再練一次會更好！';
   $('rs').innerHTML=[['分數',G.score],['答對',`${ok} / ${N}`],['最高連擊',G.best],['長條加分',G.bonus],['Perfect',G.cnt.Perfect],['Great',G.cnt.Great],['Good',G.cnt.Good]]
     .map(([a,b])=>`<span>${a}<b>${b}</b></span>`).join('');
-  $('rjoin').innerHTML=G.joined.length?`<h3>這次一起演奏的冒險夥伴</h3><p>${G.joined.map(i=>MONS[i].name).join('、')}</p>`:'<p>這次沒有冒險夥伴加入，多答對幾題他們就會來。</p>';
+  const w=G.wild[0],more=save.band.length<MONS.length&&!MONS.some((m,i)=>!save.band.includes(i)&&m.tier<=save.level+1);
+  $('rjoin').innerHTML=(G.joined.length?G.fresh?`<h3>新夥伴加入：${stars(w)} ${MONS[w].name}</h3><p>已收集 ${save.band.length}／${MONS.length} 隻，可以在主畫面換牠出場。</p>`:`<p>${MONS[w].name}來和你合奏了！</p>`
+    :`<h3>${stars(w)} ${MONS[w].name}的默契值：${Math.min(99,Math.floor(G.harm))}%</h3><p>集滿 100% 牠才會${G.fresh?'加入樂團':'來合奏'}。答得越準加越多，答錯會扣。</p>`)
+    +(more?'<p>這個速度的夥伴都遇見了，挑戰更快的速度會遇到新夥伴！</p>':'');
   $('rfix').innerHTML=G.wrong.size?`<h3>這幾題再記一下</h3><div class="row">${[...G.wrong.values()].map(n=>`<span class="fix">${n.a} × ${n.b} = ${n.ans}</span>`).join('')}</div>`:'';
   $('rjoin').hidden=!!G.duel;$('again').textContent=G.duel?'再戰一場':'再玩一次';$('paused').hidden=true;
   prepSend();
@@ -490,6 +503,39 @@ function mon(c,id,x,y,s,o={}){
     c.fillStyle=ink;[45,27].forEach(k=>c.fillRect(k-4,-42,8,20));
     E(-20,-44,31,31,col);P('M-30 -73 Q-42 -96 -30 -104 M-10 -73 Q0 -96 -12 -104');E(-30,-106,5,5,'#e4513f');E(-12,-106,5,5,'#e4513f');
     c.translate(-20,0);ey=-48;
+  }else if(id==6){ // 雙鈸
+    E(-14,-4,12,7,'#c9698c');E(14,-4,12,7,'#c9698c');P('M-6 -82 Q-14 -106 2 -108 Q14 -106 8 -96');
+    E(0,-46,33,39,col);E(0,-24,18,12,wh);
+    for(const k of[-1,1]){const x=k*(49-b*7);P(`M${k*28} -40 L${x} -46`);E(x,-46,8,25,'#f6c84c');E(x+k*7,-46,4,6,'#d99a2c')}
+    ey=-60;
+  }else if(id==7){ // 提琴狐
+    P('M42 -8 L56 -84','#fff');P('M-26 -82 L-32 -114 L-6 -94 Z',col);P('M26 -82 L32 -114 L6 -94 Z',col);
+    P('M0 -98 Q-35 -98 -33 -72 Q-31 -57 -22 -51 Q-44 -43 -40 -18 Q-36 0 0 0 Q36 0 40 -18 Q44 -43 22 -51 Q31 -57 33 -72 Q35 -98 0 -98 Z',col);
+    c.lineWidth=2.5;P('M-23 -36 Q-30 -30 -24 -23 Q-18 -16 -25 -10 M23 -36 Q30 -30 24 -23 Q18 -16 25 -10 M-10 -14 L10 -14');
+    c.lineWidth=1.5;P('M-6 -44 L-6 -6 M0 -44 L0 -6 M6 -44 L6 -6');c.lineWidth=3.5;ey=-74;
+  }else if(id==8){ // 手風琴獸
+    const w=36+b*7;E(-18,-4,12,7,'#a63d3a');E(18,-4,12,7,'#a63d3a');
+    P(`M${-w} -52 L${w} -52 L${w} -10 L${-w} -10 Z`,wh);c.lineWidth=2;for(let k=-3;k<4;k++)P(`M${k*w/4} -52 L${k*w/4} -10`);c.lineWidth=3.5;
+    for(const k of[-1,1]){P(`M${k*w} -58 L${k*(w+15)} -54 L${k*(w+15)} -8 L${k*w} -4 Z`,col);for(const y of[-44,-31,-18])E(k*(w+7.5),y,2,2,wh)}
+    P('M-18 -96 L-26 -118 L-6 -102 Z','#f6c84c');P('M18 -96 L26 -118 L6 -102 Z','#f6c84c');E(0,-76,32,27,col);ey=-80;
+  }else if(id==9){ // 戴耳機的唱盤貓
+    P('M28 -14 Q56 -16 50 -44');P('M-28 -84 L-32 -116 L-8 -96 Z',col);P('M28 -84 L32 -116 L8 -96 Z',col);
+    E(-16,-4,12,7,col);E(16,-4,12,7,col);E(0,-32,32,30,col);E(0,-74,35,29,col);
+    P('M-36 -74 C-38 -116 38 -116 36 -74');E(-38,-72,9,14,'#e4513f');E(38,-72,9,14,'#e4513f');
+    E(0,-24,20,20,'#2b3350');if(!o.sil){c.strokeStyle='#8b93b5';c.lineWidth=1.5;c.beginPath();c.arc(0,-24,14,-1+b,.6+b);c.stroke();c.beginPath();c.arc(0,-24,14,2.1+b,3.7+b);c.stroke();c.strokeStyle=ink;c.lineWidth=2.5}E(0,-24,6,6,'#ffc53d');c.lineWidth=2;
+    P('M-30 -64 L-18 -63 M30 -64 L18 -63');c.lineWidth=3.5;ey=-76;
+  }else if(id==10){ // 背著音管的龍
+    [[-32,-98],[-17,-113],[0,-126],[17,-113],[32,-98]].forEach(([x,y],k)=>{const t=y-(k%2?b*8:0);P(`M${x-6} -50 L${x-6} ${t} L${x+6} ${t} L${x+6} -50 Z`,'#f6c84c');E(x,t,6,3,'#7a5a1c')});
+    P('M-26 -46 L-57 -76 L-55 -52 L-46 -44 L-48 -28 L-28 -30 Z','#2f8a68');P('M26 -46 L57 -76 L55 -52 L46 -44 L48 -28 L28 -30 Z','#2f8a68');
+    E(-16,-4,14,7,col);E(16,-4,14,7,col);E(0,-30,32,29,col);E(0,-20,18,16,'#fdeec4');E(0,-68,32,26,col);E(0,-56,18,11,'#a9e0bf');
+    c.fillStyle=ink;for(const k of[-6,6]){c.beginPath();c.arc(k,-61,1.8,0,TAU);c.fill()}ey=-74;mouth=false;P(o.sad?'M-7 -51 Q0 -56 7 -51':'M-8 -54 Q0 -48 8 -54');
+  }else if(id==11){ // 麥克風國王
+    P('M-20 -46 Q-58 -26 -52 -2 Q-26 -10 0 -2 Q26 -10 52 -2 Q58 -26 20 -46 Z','#e4513f');
+    E(-9,-3,10,6,'#2b3350');E(9,-3,10,6,'#2b3350');P('M-17 -44 L-12 -6 L12 -6 L17 -44 Z','#4a5a8c');E(0,-24,5,5,'#ffc53d');
+    E(0,-72,35,32,col);if(!o.sil){c.save();c.beginPath();c.ellipse(0,-72,33,30,0,0,TAU);c.clip();c.strokeStyle='#aab6cf';c.lineWidth=1.5;
+      for(let k=-70;k<=70;k+=12)P(`M${k-34} -106 L${k+34} -38 M${k+34} -106 L${k-34} -38`);c.restore()}
+    P('M-32 -50 Q0 -36 32 -50 L28 -42 Q0 -28 -28 -42 Z','#4a5a8c');
+    P('M-22 -98 L-27 -122 L-12 -109 L0 -127 L12 -109 L27 -122 L22 -98 Q0 -106 -22 -98 Z','#ffc53d');ey=-74;
   }else{ // 沙鈴
     E(-14,-3,12,7,'#b9824d');E(14,-3,12,7,'#b9824d');P('M-13 -40 L-17 -6 Q0 2 17 -6 L13 -40 Z','#d8a469');
     c.save();c.rotate(b*.1);E(0,-66,38,35,col);
@@ -575,10 +621,10 @@ function frame(now){
     mon(C,w,wx,my-(D?Math.sin(oh*Math.PI)*26:hop?Math.sin(hop*Math.PI)*12:0),ms,{b:pulse,sad:D&&now-D.sad<600});
     G.shown+=(Math.min(100,G.harm)-G.shown)*Math.min(1,dt*8);
     if(!D){const bw=88*ms;rr(wx-bw/2,my+14,bw,12,6,'#fff',null);rr(wx-bw/2,my+14,Math.max(12,bw*G.shown/100),12,6,'#e4513f',null);rr(wx-bw/2,my+14,bw,12,6,null,'#1f2a44',2.5);}
-    txt(D?D.name:MONS[w].name,wx,my+(D?20:42),Math.max(14,16*ms),'#fff','center','#1f2a44');
+    txt(D?D.name:stars(w)+MONS[w].name,wx,my+(D?20:42),Math.max(14,16*ms),'#fff','center','#1f2a44');
     if(D)miniView(D,t,now,wx,my+36,ms);
     txt(D?'你':MONS[save.partner].name,side,my+20,Math.max(14,16*ms),'#fff','center','#1f2a44');
-  }else mon(C,(save.partner+3)%6,W-side,my,ms,{b:pulse});
+  }else mon(C,(save.partner+3)%MONS.length,W-side,my,ms,{b:pulse});
   if(!G||G.over)return;
   // 判定線
   rr(cx-g.near/2-12,g.line-5-pulse*2,g.near+24,10+pulse*4,6,'#e4513f','#1f2a44',2.5);
@@ -595,8 +641,14 @@ function frame(now){
     if(n.len){                             // 長條本體：從題卡延伸到尾端
       const e=at(Math.min(d,depth(Math.max(0,1-(n.t+n.len-t)/G.lv.seen)))),es=.48+.52*Math.min(1,Math.min(d,(e.y-g.top)/(g.line-g.top))),w1=near*s*.36,w2=near*es*.36;
       C.beginPath();C.moveTo(cx-w2,e.y);C.lineTo(cx+w2,e.y);C.lineTo(cx+w1,q.y);C.lineTo(cx-w1,q.y);C.closePath();
-      C.fillStyle=n.state==2?'#ff9d8f':col;C.fill();C.strokeStyle='#1f2a44';C.lineWidth=3;C.stroke();
-      if(q.y-e.y>nh*1.1)txt(n.kind=='R'?'連打':'按住',cx,(q.y+e.y-nh*s/2)/2,nh*.36*(s+es)/2,'#1f2a44');
+      C.fillStyle=n.state==2?'#ff9d8f':col;C.fill();
+      if(n.kind=='R'&&q.y>e.y){               // 連打：深淺橫紋，一段代表點一下，跟著長條一起移動
+        const Y=k=>Math.max(e.y,Math.min(q.y,at(depth(Math.max(0,1-(n.t+n.len*k/n.max-t)/G.lv.seen))).y)),X=y=>w1+(w2-w1)*(q.y-y)/(q.y-e.y);
+        C.fillStyle=n.state==2?'#e8796a':'#d9552b';
+        for(let k=1;k<n.max;k+=2){const a=Y(k),b=Y(k+1);if(a-b<.5)continue;C.beginPath();C.moveTo(cx-X(a),a);C.lineTo(cx+X(a),a);C.lineTo(cx+X(b),b);C.lineTo(cx-X(b),b);C.fill()}
+        C.beginPath();C.moveTo(cx-w2,e.y);C.lineTo(cx+w2,e.y);C.lineTo(cx+w1,q.y);C.lineTo(cx-w1,q.y);C.closePath()}
+      C.strokeStyle='#1f2a44';C.lineWidth=3;C.stroke();
+      if(q.y-e.y>nh*1.1)txt(n.kind=='R'?'連打':'按住',cx,(q.y+e.y-nh*s/2)/2,nh*.36*(s+es)/2,'#1f2a44','center',n.kind=='R'?'#fff':'');
     }
     rr(cx-near*s/2,q.y-nh*s/2+5*s,near*s,nh*s,18*s,'#1f2a4455');
     rr(cx-near*s/2,q.y-nh*s/2,near*s,nh*s,18*s,n.state==2?'#ff9d8f':n.state==1?'#8fe0a8':run?(n.full?'#8fe0a8':col):n.kind=='P'?(cur?'#c4a8f5':'#e9defc'):n.len?col:cur?'#ffc53d':'#ffffff','#1f2a44',3);
@@ -639,10 +691,11 @@ function drawMenu(){
     const on=save.song==i,b=chip('',on,()=>{if(on&&demo)stopDemo();else{save.song=i;store();playDemo()}drawMenu()});
     b.classList.add('song');
     b.innerHTML=`<b>${m.name}</b><small>${m.style}</small><small>${on&&demo?(demo.t0?'♪ 試聽中':'載入中…'):LV(save.level,m).bpm+' BPM'}</small>`;return b}));
+  $('bandn').textContent=`${save.band.length}／${MONS.length}`;
   $('band').replaceChildren(...MONS.map((m,i)=>{
     const has=save.band.includes(i),b=document.createElement('button'),c=document.createElement('canvas');b.className='mon';b.disabled=!has;
     b.setAttribute('aria-pressed',save.partner==i);c.width=200;c.height=152;c.style.objectFit='contain';
-    mon(c.getContext('2d'),i,100,142,1.02,has?{}:{sil:'#cfc4a5'});b.append(c,has?m.name:'還沒遇見');
+    mon(c.getContext('2d'),i,100,142,1.02,has?{}:{sil:'#cfc4a5'});const z=document.createElement('small');z.textContent=stars(i);z.className='star';b.append(c,has?m.name:['','還沒遇見','普通以上','挑戰限定'][m.tier],z);
     b.onclick=()=>{save.partner=i;store();drawMenu()};return b}));
   $('offset').value=save.offset;$('offv').textContent=save.offset+' 毫秒';
   if(at&&$(at[0]).children[at[1]])$(at[0]).children[at[1]].focus({preventScroll:true});
@@ -659,8 +712,8 @@ addEventListener('keyup',e=>{const i=KEYS.findIndex(k=>e.code=='Key'+k);if(i>=0)
 /* ---------- 玩法說明：四格循環動畫 ---------- */
 const HOW=[
   {k:'',q:'3 × 4',pads:[9,12,16],hit:[1],name:'一般題卡',text:'題卡碰到紅線時，點正確答案。'},
-  {k:'R',q:'3 × 4',pads:[9,12,16],hit:[1],col:'#ff9a5c',name:'連打長條（橘色）',text:'先點對答案，再對同一格快速連點，連打越多分數越高。'},
-  {k:'H',q:'3 × 4',pads:[9,12,16],hit:[1],col:'#7cc8e8',name:'按住長條（藍色）',text:'點對答案後按住不放，長條尾端到紅線時放開。'},
+  {k:'R',q:'3 × 4',pads:[9,12,16],hit:[1],col:'#ff9a5c',name:'連打長條（橘色橫紋）',text:'先點對答案，再對同一格快速連點，連打越多分數越高。'},
+  {k:'H',q:'3 × 4',pads:[9,12,16],hit:[1],col:'#7cc8e8',name:'按住長條（藍色素面）',text:'點對答案後按住不放，長條尾端到紅線時放開。'},
   {k:'P',q:'? × ? = 12',pads:[3,4,7],hit:[0,1],col:'#c4a8f5',name:'找搭檔（紫色）',text:'找出相乘等於 12 的兩個數，一起點。'}];
 $('how').replaceChildren(...HOW.map(h=>{const d=document.createElement('div'),c=document.createElement('canvas'),a=document.createElement('h3'),p=document.createElement('p');
   c.width=480;c.height=340;c.setAttribute('aria-hidden','true');h.c=c.getContext('2d');a.textContent=h.name;p.textContent=h.text;d.append(c,a,p);return d}));
@@ -669,7 +722,9 @@ function drawHow(h,u){                    // u = 0～1 的動畫進度；題卡�
   rr(0,0,240,170,0,'#cfeadd',null);rr(55,-10,130,200,0,'#fff6dd',null);
   const long=h.k=='R'||h.k=='H',line=92,v=190,run=long&&u>=.4&&u<.8,y=run?line:line+(u-.4)*v,ty=line+(u-.8)*v,done=u>=(long?.8:.4);
   rr(50,line-3,140,6,3,'#e4513f','#1f2a44',1.5);
-  if(long&&!done)rr(94,ty,52,Math.max(0,y-ty),0,h.col,'#1f2a44',2);
+  if(long&&!done){rr(94,ty,52,Math.max(0,y-ty),0,h.col,null);
+    if(h.k=='R'){C.fillStyle='#d9552b';for(let k=1;k<8;k+=2){const b=ty+(8-k)*9.5,a=b-9.5;if(a<y)C.fillRect(94,a,52,Math.min(b,y)-a)}}
+    rr(94,ty,52,Math.max(0,y-ty),0,null,'#1f2a44',2)}
   const n=h.k=='R'?Math.min(8,Math.floor((u-.4)*20)):0;
   if(!done||u<(long?.95:.6)){rr(66,(done?line:y)-17,108,34,9,done?'#8fe0a8':h.col||'#ffc53d','#1f2a44',2);
     txt(run?(h.k=='R'?`連打 ${n}／8`:'按住別放'):done&&h.k=='H'?'放開！':done&&h.k=='P'?'3 × 4':done&&h.k=='R'?'全滿！':h.q,120,done?line:y,h.k=='P'&&!done?18:20,'#1f2a44')}
@@ -689,7 +744,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!(G&&G.
 
 /* ---------- 雙人對戰（PeerJS 直接連線） ----------
    房主決定歌曲、速度、題庫和亂數種子；兩邊各自出題、播音樂、判定，只互傳分數。 */
-const VER=6, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const VER=7, PRE='onju99-duel-', ABC='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 let NET={};
 const num=(x,max=1e7)=>Number.isFinite(+x)?Math.max(0,Math.min(max,Math.round(+x))):0;
 const cleanName=x=>String(x??'').replace(/\s+/g,' ').trim().slice(0,8)||'對手';
