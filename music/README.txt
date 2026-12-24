@@ -15,8 +15,8 @@
                         140 BPM  第 6 小節起
   midnight-cruiser.mp3  Zane Little Music，Midnight Cruiser  https://opengameart.org/content/midnight-cruiser
                         101 BPM  第 2 小節起
-  market-day.mp3        RandomMind，Medieval: Market Day  https://opengameart.org/content/medieval-market-day
-                        148 BPM  第 6 小節起
+  megasong.mp3          Emma_MA，Megasong  https://opengameart.org/content/megasong
+                        175 BPM（遊戲以半速 87.5 計）  第 61 小節起，取 70 小節
   bossa-nova.mp3        Joth，Bossa Nova  https://opengameart.org/content/bossa-nova
                         129 BPM  原曲是 32 小節循環，從第 6 小節起接續循環
 
